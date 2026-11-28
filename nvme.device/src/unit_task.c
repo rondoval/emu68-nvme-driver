@@ -17,6 +17,7 @@
 #include "device.h"
 #include <driver_task.h>  /* drv_task_join (UnitTask/AdminWorker teardown) */
 #include <drv_timer.h>
+#include <timing.h>
 #include "nvme/nvme_ctrl.h"  /* struct NVMeController, nvme_ctrl_state */
 #include "nvme/nvme_completion.h" /* struct nvme_io_context (stalled re-pump) */
 #include "nvme/nvme_io.h"    /* NVME_IO_ASYNC, nvme_io_context_pump/_finish */
@@ -275,6 +276,9 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
         {
             drv_timer_consume(&tick);
 
+            if (ctrl->polled_mode)
+                (void)nvme_process_completions(ctrl);
+
             nvme_tick_watchdog(ctrl);
             nvme_reset_warn_tick(ctrl);
 #ifdef PROFILE
@@ -286,7 +290,11 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
             }
 #endif
 
-            drv_timer_arm_ms(&tick, UNIT_TASK_POLL_DELAY_MS);
+            const ULONG poll_ms = (ctrl->polled_mode &&
+                                   (ctrl->io_q.inflight_count > 0 || ctrl->admin_q.inflight_count > 0))
+                                      ? 1UL
+                                      : (ctrl->polled_mode ? 5UL : UNIT_TASK_POLL_DELAY_MS);
+            drv_timer_arm_ms(&tick, poll_ms);
         }
 
         /* Dispatch queued I/O last — after completions are reaped — so a
@@ -294,7 +302,25 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
          * new msgPort traffic and resubmits stashed (back-pressured) I/O.
          * Skipped on the stopping pass: we're about to tear down. */
         if (!(sigset & SIGBREAKF_CTRL_C))
+        {
             nvme_drain_msgport(ctrl);
+
+            /* In polled mode (Pi 5 without gic400), briefly spin-reap fast NVMe
+             * completions (~30-100 us) so single-threaded AmigaDOS I/O avoids timer latency. */
+            if (ctrl->polled_mode && (ctrl->io_q.inflight_count > 0 || ctrl->admin_q.inflight_count > 0))
+            {
+                u32 deadline = get_time() + 2000U;
+                while ((ctrl->io_q.inflight_count > 0 || ctrl->admin_q.inflight_count > 0) &&
+                       !time_deadline_passed(get_time(), deadline))
+                {
+                    if (nvme_process_completions(ctrl) > 0)
+                    {
+                        nvme_drain_msgport(ctrl);
+                        deadline = get_time() + 2000U;
+                    }
+                }
+            }
+        }
 
         if (sigset & SIGBREAKF_CTRL_C)
         {

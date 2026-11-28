@@ -294,6 +294,7 @@ struct NVMeController
 	volatile void *bar0; /* BAR0 MMIO base, or NULL while the controller is closed. */
 	struct Interrupt irq_isr; /* Exec interrupt server registered for this controller. */
 	BOOL msi_enabled; /* TRUE when MSI is active instead of legacy INTx. */
+	BOOL polled_mode; /* TRUE when IRQ attach unavailable (Pi 5 polled CQ mode). */
 	u32 db_stride; /* Doorbell spacing in bytes, derived from CAP.DSTRD. */
 
 	/* Controller tasks, ports, and signal bits. */
