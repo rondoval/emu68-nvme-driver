@@ -186,6 +186,7 @@ static int nvme_init_ctrl(struct NVMeController *ctrl, unsigned long quirks)
     _NewMinList(&ctrl->namespaces);
     InitSemaphore(&ctrl->scan_lock);
     ctrl->quirks = quirks;
+    nvme_scsi_identity_update(ctrl); /* the placeholders, until Identify Controller */
     return 0;
 }
 

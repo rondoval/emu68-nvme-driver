@@ -59,7 +59,7 @@
 #include <nvme/nvme_queue.h> /* nvme_start_freeze, nvme_wait_freeze, nvme_unfreeze */
 #include <nvme/nvme_scan.h>
 #include <device.h>             /* struct NVMeDevice */
-#include <vdrive.h>             /* VDriveAnyFenced */
+#include <vdrive/vdrive.h>             /* VDriveAnyFenced */
 
 /*
  * nvme_destroys_data - TRUE for the admin commands that rewrite or delete a

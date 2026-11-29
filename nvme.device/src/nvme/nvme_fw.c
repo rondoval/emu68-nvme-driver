@@ -17,6 +17,7 @@
 #include <nvme/nvme_aen.h> /* nvme_submit_aer */
 #include <nvme/nvme_probe.h>
 #include <nvme/nvme_queue.h> /* nvme_quiesce_io_queues, nvme_unquiesce_io_queues */
+#include <device.h>          /* nvme_scsi_identity_update */
 
 /*
  * nvme_ctrl_pp_status - check whether the controller is in Processing Paused state
@@ -77,6 +78,7 @@ static void fw_slot_info_done(struct nvme_request *req)
 	/* frs[] entries are 8-byte space-padded firmware revision strings,
 	 * matching id_strings.firmware; refresh it to the active slot. */
 	memcpy(nc->id_strings.firmware, &log->frs[cur_fw_slot - 1], sizeof(nc->id_strings.firmware));
+	nvme_scsi_identity_update(nc);
 
 out:
 	if (log)

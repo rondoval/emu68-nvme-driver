@@ -338,7 +338,7 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
         struct IOStdReq *pio;
         while ((pio = (struct IOStdReq *)RemHead((struct List *)&ctrl->io_pending)))
         {
-            pio->io_Error = IOERR_ABORTED;
+            nvme_io_finish(pio, IOERR_ABORTED, 0);
             nvme_reply(ctrl->device, pio);
         }
 

@@ -67,6 +67,8 @@ add_executable(nvme.device
     src/nvme/nvme_completion.c
     src/nvme/nvme_scan.c
     ${MOUNTER_SOURCES}
+    ${GEOMETRY_SOURCES}
+    ${SCSI_SOURCES}
     ${VDRIVE_SOURCES}
 )
 

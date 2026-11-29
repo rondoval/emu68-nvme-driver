@@ -9,6 +9,7 @@
 
 #include <types.h>   /* u64 / s32 used in the struct + prototype declarations below */
 #include <reset_guard.h>
+#include "scsi/scsi_target.h" /* enum ScsiSense: a unit's SCSI sense data */
 
 struct NVMeController;
 
@@ -42,6 +43,7 @@ struct NVMeController;
 
 enum nvme_unit_features {
     NVME_NS_DEAC = 1 << 2, /* DEAC bit in Write Zeroes supported */
+    NVME_NS_THIN = 1 << 3, /* thin provisioned: Identify Namespace NSFEAT bit 0 */
 };
 
 /*
@@ -66,7 +68,7 @@ struct NVMeDevice
     ULONG nextUnitNumber;       /* monotonically increasing; assigned by
                                  * nvme_alloc_nvmeunit on each NSID found */
     struct VDrive *vd;          /* nvmevd.device, made by the first virtual drive found
-                                 * (mounter/vdrive.h); NULL until then */
+                                 * (mounter/vdrive/vdrive.h); NULL until then */
 };
 
 /*
@@ -97,14 +99,19 @@ struct NVMeUnit
      * alloc so a stale iotd_Count of 0 is rejected (TDERR_DiskChanged). */
     ULONG changeCount;
 
+    /* What REQUEST SENSE returns: the sense data of the last HD_SCSICMD that
+     * failed (mounter/scsi/scsi_target.h); SENSE_NONE from allocation.
+     * Written by the unit task only. */
+    enum ScsiSense scsiSense;
+
     /* Its record on nvmevd.device, the handle the write fence and
-     * VDriveParentGone() take (mounter/vdrive.h); set by VDriveRefresh(),
+     * VDriveParentGone() take (mounter/vdrive/vdrive.h); set by VDriveRefresh(),
      * NULL while it never had a virtual drive. */
     struct VDriveParent *vdParent;
 };
 
 /* Reply a finished client request (device.c): nvmevd.device's own are completed
- * on the spot (mounter/vdrive.h), the rest ReplyMsg()ed.  From a task only. */
+ * on the spot (mounter/vdrive/vdrive.h), the rest ReplyMsg()ed.  From a task only. */
 struct IOStdReq;
 void nvme_reply(struct NVMeDevice *device, struct IOStdReq *io);
 
@@ -149,9 +156,14 @@ void ProcessCommand(struct IOStdReq *io);
 /* ------------------------------------------------------------------ */
 /* HD_SCSICMD entry point.  ProcessCommand dispatches here; returns
  * NVME_IO_ASYNC if the command was forwarded to the NVMe I/O path
- * (completion path replies the IOStdReq), or an IOERR_* code that
- * ProcessCommand maps to reply_io. */
+ * (completion path replies the IOStdReq), or its io_Error for reply_io. */
 BYTE handle_scsi_cmd(struct IOStdReq *io);
+
+/* Complete an HD_SCSICMD whose block operation is done (nvme_io_finish()). */
+void nvme_scsi_finish(struct IOStdReq *io, BYTE error);
+
+/* Rebuild a controller's INQUIRY strings from its id_strings, after every change to them. */
+void nvme_scsi_identity_update(struct NVMeController *ctrl);
 
 /* ------------------------------------------------------------------ */
 /* irq.c                                                               */

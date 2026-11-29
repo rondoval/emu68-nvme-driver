@@ -22,8 +22,8 @@
 
 #include "device.h"
 #include "nvme/nvme_probe.h"
-#include "mounter.h"
-#include "vdrive.h"
+#include "mount/mounter.h"
+#include "vdrive/vdrive.h"
 
 /*
  * Running the device as a program must return -1 rather than jump into code, which means
@@ -234,7 +234,7 @@ static const struct MountFS exfatRecipe = {
  *
  * A virtual drive (MBR 0x76 or Emu68's GPT type) is not mounted on its
  * namespace: each becomes a unit of nvmevd.device, made by the first one found
- * (mounter/vdrive.h), and the RDB inside mounts there.  The namespaces are
+ * (mounter/vdrive/vdrive.h), and the RDB inside mounts there.  The namespaces are
  * refreshed first, so their virtual drives are fenced before any filesystem
  * starts. */
 /*
@@ -339,7 +339,7 @@ static void devMountPass(struct ExecBase *SysBase, const char *name, const ULONG
         .creatorName = (const UBYTE *)name,
         .configDev = NULL, /* no autoconfig board; pre-DOS, MountDrive() makes a fake
                               one carrying the DiagArea and boot point that booting
-                              a node needs (mounter/bootpoint.S) */
+                              a node needs (mounter/mount/bootpoint.S) */
         .SysBase = SysBase,
         .flags = MSF_NO_CD | MSF_IGNORE_LAST | extraFlags,
         .fs = {

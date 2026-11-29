@@ -51,6 +51,14 @@ struct IOStdReq;
 BYTE nvme_io_submit_rw(struct NVMeUnit *unit, struct IOStdReq *io,
                        u64 lba, ULONG blocks, u8 opcode, void *buffer);
 BYTE nvme_io_submit_flush(struct NVMeUnit *unit, struct IOStdReq *io);
+
+/*
+ * nvme_io_finish - set a finished client request's outcome, before its reply.
+ * An HD_SCSICMD completes through its SCSI target (nvme_scsi_finish()); any
+ * other request gets io_Error @error and io_Actual @actual, 0 on a failure.
+ * Every path that completes a client I/O request calls it.
+ */
+void nvme_io_finish(struct IOStdReq *io, BYTE error, ULONG actual);
 BYTE nvme_io_submit_dsm(struct NVMeUnit *unit, struct IOStdReq *io,
                         struct nvme_dsm_range *ranges, u16 nr);
 BYTE nvme_io_submit_write_zeroes(struct NVMeUnit *unit, struct IOStdReq *io,

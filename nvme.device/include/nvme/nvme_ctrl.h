@@ -6,6 +6,7 @@
 #include <nvme/nvme_queue.h> /* struct nvme_queue embedded in NVMeController */
 #include <dma_mem.h>		 /* struct dma_mem_ctx, region DMA pool */
 #include <perf.h>		 /* [nvme] datapath timing (PERF_T0/PERF_ADD, struct perf) */
+#include "scsi/scsi_target.h"	 /* struct ScsiIdentity, INQUIRY's strings */
 
 /* Datapath perf slots (emu68-common <perf.h>), reported as [nvme] every ~2 s
  * from the unit task's watchdog tick.  Order must match nvme_perf_names[] in
@@ -318,6 +319,8 @@ struct NVMeController
 
 	struct Task *admin_task; /* AdminWorker handling blocking admin operations. */
 	BYTE work_signal; /* Signal bit that wakes AdminWorker for admin_work or adminPort. */
+	unsigned long admin_work; /* enum nvme_admin_work bits asked for and not yet started;
+	                           * kcompat.h bitops only, which make every access. */
 	struct MsgPort *adminPort; /* Passthrough and admin-only request port. */
 
 	/* Ctrl-Amiga-Amiga drain (nvme_reset_warn_tick, unit task only). */
@@ -361,6 +364,7 @@ struct NVMeController
 	enum nvme_ctrl_state state; /* Current driver lifecycle state for the controller. */
 	enum nvme_ctrl_type cntrltype; /* Controller type reported by Identify. */
 	struct NVMeIdentifyStrings id_strings; /* Cached serial, model, and firmware strings. */
+	struct ScsiIdentity scsi_identity; /* INQUIRY's strings, from id_strings; rebuilt with them (nvme_scsi_identity_update()). */
 	struct nvme_effects_log *effects; /* Cached Command Effects Log, if allocated. */
 	u32 aen_result; /* Last AEN payload cached for follow-up handling. */
 	unsigned long events; /* Pending async-event bits raised by AEN processing. */

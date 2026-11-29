@@ -67,6 +67,7 @@ struct nvme_ns_info {
 	u8 lba_shift;		/* id->lbaf[lbaf].ds			*/
 	u64 nsze;		/* raw namespace size in LBAs (host order) */
 	BOOL deac;		/* DEAC: deallocated blocks read back zero */
+	BOOL thin;		/* NSFEAT THINP: the capacity may be below the size */
 	u16 ms;			/* id->lbaf[lbaf].ms — metadata bytes/LBA	*/
 	u8 pi_type;		/* id->dps & NVME_NS_DPS_PI_MASK		*/
 	u8 pic;			/* nvm->pic        (ELBAS only)		*/

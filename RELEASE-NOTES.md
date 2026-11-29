@@ -1,6 +1,6 @@
 # Release notes — nvme.device 1.9
 
-Changes since v1.8.
+Changes since v1.7.
 
 ---
 
@@ -10,83 +10,52 @@ None.
 
 ---
 
-## Bug fixes
-
-- **An admin command sent without a buffer no longer lets the drive write to memory
-  address 0.** A command that moves data, sent through `NSCMD_NVME_ADMIN_PASS` with no
-  buffer, gets a scratch page for it instead, whose contents are dropped.
-- **`nvmeadm get-feature` no longer has the drive write to memory address 0.** Reading the
-  Timestamp and Host Memory Buffer features gave the drive no buffer for the data they
-  return, so it wrote that data, up to 4 KiB, at address 0. They now get a buffer, and
-  their values are shown: the drive's clock, and the size of the memory it borrows.
-- **The drive's clock is set from the real time.** With `nvme.device` in a Kickstart image,
-  the driver starts before the Amiga's clock is loaded, and set the drive's clock to
-  1 January 1978. It now waits until the Amiga's clock holds a date, and sets the drive's
-  clock again after a drive reset, which zeroes it. The drive uses its clock for the times
-  in its own logs.
-- **`nvmeadm get-feature` no longer reports failures that are not there.** Error Recovery is
-  read for the unit's namespace, where newer drives keep it, instead of failing with
-  status 0x0B. A feature the drive does not have, such as Keep Alive on most PCIe drives,
-  shows as "not supported" instead of failing with status 0x02. The Keep Alive timeout is
-  shown in milliseconds; it was misread as a count of 100 ms steps.
-- **No more memory lost at start-up** on drives that report no command retry delay: the
-  buffer for the Host Behavior Support feature was allocated, then not used and not freed.
-
----
-
-## Documentation
-
-- The README says which modules to leave out of a custom Kickstart image:
-  `gic400.library` and Emu68's other built-in modules, which Emu68 supplies itself.
-
----
-
-# Release notes — nvme.device 1.8
-
-Changes since v1.7.
-
----
-
 ## New features
 
-- **Emu68 virtual drives.** A partition of type `0x76` (MBR) or Emu68's GPT type holds a whole
-  RDB disk, as on Emu68's SD card. Up to ten per namespace now appear as units of
-  `nvmevd.device`, and their partitions mount and boot from there with their own names;
-  HDToolBox can edit them (`SCSI_DEVICE_NAME=nvmevd.device`). On the namespace itself their
-  blocks are read-only, and while a namespace holds one, `nvmeadm` cannot Format, Sanitize or
-  delete a namespace. See "Virtual drives" in the README.
+- **Emu68 virtual drives.** A partition of type `0x76` (MBR) or Emu68's GPT type holds a
+  whole RDB disk, as on Emu68's SD card. Up to ten per namespace appear as units of
+  `nvmevd.device`: their partitions mount and boot from there, and HDToolBox can edit them.
+  While a namespace holds one, its blocks are read-only there, and `nvmeadm` cannot Format,
+  Sanitize or delete a namespace. See "Virtual drives" in the README.
+- **Drives report a disk geometry,** worked out from their size, where `TD_GETGEOMETRY` and
+  MODE SENSE gave zeros. Virtual drives get it too. Existing partitions keep the geometry
+  their RDB was made with.
+- **SCSI commands are answered as by a SCSI disk:** REQUEST SENSE, INQUIRY with the drive's
+  serial number, and the commands partitioning tools use.
 
 ---
 
 ## Bug fixes
 
+- **HDToolBox from AmigaOS 3.9 can install and partition a drive** (driver stack issue #25).
 - **Ctrl-Amiga-Amiga resets at once again, and no longer loses what a filesystem was still
-  writing.** The drive was shut down the moment the reset began, before filesystems such as
-  PFS3 had written their pending data: those writes failed, and the keyboard waited its full
-  10 seconds before resetting. The drive is now shut down once they have finished, and the
-  shutdown itself, on C:Reboot too, takes a fraction of the time it did.
-- **Drives with a short command queue work,** such as the Kioxia BG4. Every drive was asked
-  for a 256-entry queue, and one that allows fewer refused it and stayed unused; the queue
-  now takes the drive's own limit. Contributed by mgerstma.
-- **Namespaces with 4 KiB sectors report their real size.** Partitioning tools were shown
-  8 times (SCSI) or 64 times (trackdisk geometry) the capacity.
-- **One program could make a unit unusable.** Opening `nvme.device` with flag bit 0 set
-  (`TDF_ALLOW_NON_3_5`, for instance) made that unit refuse every request, from every program.
-- **A SCSI READ no longer writes.** A READ command sent with `scsi_Flags` left at 0 wrote the
-  caller's buffer to the drive; the command now decides the direction.
-- **Filesystems stored in a drive's RDB load in cases that failed before:** files with debug
-  information left in, some relocation formats, and drives with 1024- or 2048-byte blocks.
-  Such a partition used to get the filesystem from ROM instead, or none.
-- **A damaged RDB is no longer used:** its own checksum is checked now, like its other
-  blocks'.
+  writing.** The drive was shut down before PFS3 and the like had written their data.
+- **Drives with a short command queue work,** such as the Kioxia BG4. Contributed by
+  mgerstma.
+- **Namespaces with 4 KiB sectors report their real size** to partitioning tools.
+- **Opening `nvme.device` with flag bit 0 set** no longer makes the unit refuse every
+  request, from every program.
+- **A SCSI READ with `scsi_Flags` left at 0** no longer writes the caller's buffer to the
+  drive.
+- **Filesystems stored in a drive's RDB load in cases that failed before,** and an RDB with
+  a bad checksum is no longer used.
+- **The drive's clock is set from the real time.** With `nvme.device` in a Kickstart image it
+  was set to 1978.
+- **The drive no longer writes to memory address 0** when `nvmeadm get-feature` reads the
+  Timestamp or Host Memory Buffer feature, or when any program sends a data-moving admin
+  command without a buffer.
+- **`nvmeadm get-feature` no longer reports failures that are not there.**
+- **No more memory lost at start-up** on drives that report no command retry delay.
 
 ---
 
 ## Build & tooling
 
-- The `mounter` submodule moves to its v1.2: virtual drives and the fixes above. Its BSD
-  licence notice is in the README, as binaries must carry it.
-- CMake takes the mounter's source list from the submodule (`mounter.cmake`).
+- The `mounter` submodule moves to v2.0: virtual drives, the shared SCSI target and the
+  geometry. Its BSD licence notice is in the README, as binaries must carry it. CMake takes
+  its source lists from the submodule (`mounter.cmake`).
+- Builds against emu68-common 2.7 and bcmpcie.library 2.3 or newer.
+- The README says which modules to leave out of a custom Kickstart image.
 
 ---
 

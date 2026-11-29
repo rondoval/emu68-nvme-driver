@@ -13,7 +13,7 @@
 
 #include <nvme/nvme_core.h> /* must come first: device.h pulls in kcompat.h */
 #include <device.h>			/* struct NVMeUnit, NVME_UNIT_DEAD */
-#include <vdrive.h>			/* VDriveParentGone */
+#include <vdrive/vdrive.h>			/* VDriveParentGone */
 #include <nvme/nvme_admin.h>
 #include <nvme/nvme_ctrl.h>		/* nvme_change_ctrl_state, nvme_init_non_mdts_limits */
 #include <nvme/nvme_identify.h> /* struct nvme_ns_info, nvme_identify_* */
@@ -98,6 +98,18 @@ static BOOL nvme_ns_ids_duplicate(struct NVMeController *ctrl,
 }
 
 /*
+ * nvme_unit_features - the unit feature bits a namespace's info gives
+ *
+ * @info: namespace info gathered by nvme_identify_ns_info()
+ *
+ * Returns NVME_NS_DEAC and NVME_NS_THIN, as the namespace reports them
+ */
+static ULONG nvme_unit_features(const struct nvme_ns_info *info)
+{
+	return (info->deac ? NVME_NS_DEAC : 0) | (info->thin ? NVME_NS_THIN : 0);
+}
+
+/*
  * nvme_update_ns_info - commit gathered namespace info to the nvme_ns
  *
  * All Identify data was already fetched by nvme_identify_ns_info(), so this
@@ -130,9 +142,8 @@ static void nvme_update_ns_info(struct nvme_ns *ns, struct nvme_ns_info *info)
 	ns->lbstm = info->lbstm;
 	if (ns->unit)
 	{
-		ns->unit->features &= ~(ULONG)NVME_NS_DEAC;
-		if (info->deac)
-			ns->unit->features |= NVME_NS_DEAC;
+		ns->unit->features &= ~(ULONG)(NVME_NS_DEAC | NVME_NS_THIN);
+		ns->unit->features |= nvme_unit_features(info);
 	}
 
 	if (info->ms == 0 && info->pi_type == 0 &&
@@ -193,7 +204,7 @@ static void nvme_alloc_ns(struct NVMeController *ctrl, struct nvme_ns_info *info
 								   1u << ns->lba_shift,
 								   ns->lba_shift,
 								   ns->capacity_blocks,
-								   info->deac ? NVME_NS_DEAC : 0);
+								   nvme_unit_features(info));
 
 	AddTail((struct List *)&ctrl->namespaces, (struct Node *)&ns->mn_Node);
 }
