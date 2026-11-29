@@ -3,8 +3,8 @@
  * nvme_scan.c — namespace discovery, validation, and removal.
  *
  * Runs from nvme_scan_namespaces(), invoked at probe time from the foreign
- * init task and on AEN-driven rescans from AdminWorker (admin_task.c picks
- * up ctrl->scan_signal and calls nvme_scan_namespaces).  scan_lock
+ * init task and on AEN-driven rescans from AdminWorker (NVME_ADMIN_SCAN, see
+ * nvme_admin_queue in admin_task.c).  scan_lock
  * serialises both paths so we never have two scans walking ctrl->namespaces
  * concurrently.
  */
@@ -13,7 +13,7 @@
 
 #include <nvme/nvme_core.h> /* must come first: device.h pulls in kcompat.h */
 #include <device.h>			/* struct NVMeUnit, NVME_UNIT_DEAD */
-#include <vdrive.h>			/* VDriveParentGone */
+#include <vdrive/vdrive.h>			/* VDriveParentGone */
 #include <nvme/nvme_admin.h>
 #include <nvme/nvme_ctrl.h>		/* nvme_change_ctrl_state, nvme_init_non_mdts_limits */
 #include <nvme/nvme_identify.h> /* struct nvme_ns_info, nvme_identify_* */
@@ -98,6 +98,18 @@ static BOOL nvme_ns_ids_duplicate(struct NVMeController *ctrl,
 }
 
 /*
+ * nvme_unit_features - the unit feature bits a namespace's info gives
+ *
+ * @info: namespace info gathered by nvme_identify_ns_info()
+ *
+ * Returns NVME_NS_DEAC and NVME_NS_THIN, as the namespace reports them
+ */
+static ULONG nvme_unit_features(const struct nvme_ns_info *info)
+{
+	return (info->deac ? NVME_NS_DEAC : 0) | (info->thin ? NVME_NS_THIN : 0);
+}
+
+/*
  * nvme_update_ns_info - commit gathered namespace info to the nvme_ns
  *
  * All Identify data was already fetched by nvme_identify_ns_info(), so this
@@ -130,9 +142,8 @@ static void nvme_update_ns_info(struct nvme_ns *ns, struct nvme_ns_info *info)
 	ns->lbstm = info->lbstm;
 	if (ns->unit)
 	{
-		ns->unit->features &= ~(ULONG)NVME_NS_DEAC;
-		if (info->deac)
-			ns->unit->features |= NVME_NS_DEAC;
+		ns->unit->features &= ~(ULONG)(NVME_NS_DEAC | NVME_NS_THIN);
+		ns->unit->features |= nvme_unit_features(info);
 	}
 
 	if (info->ms == 0 && info->pi_type == 0 &&
@@ -193,7 +204,7 @@ static void nvme_alloc_ns(struct NVMeController *ctrl, struct nvme_ns_info *info
 								   1u << ns->lba_shift,
 								   ns->lba_shift,
 								   ns->capacity_blocks,
-								   info->deac ? NVME_NS_DEAC : 0);
+								   nvme_unit_features(info));
 
 	AddTail((struct List *)&ctrl->namespaces, (struct Node *)&ns->mn_Node);
 }
@@ -453,10 +464,10 @@ static void nvme_clear_changed_ns_log(struct NVMeController *ctrl)
  *
  * Refreshes non-MDTS limits, clears the changed-NS AEN log if set, then
  * walks the namespace list (Identify Active-NS-List if supported, otherwise
- * sequential 1..NN).  Requeues itself via nvme_queue_scan() if another
+ * sequential 1..NN).  Asks for itself again (NVME_ADMIN_SCAN) if another
  * namespace-changed AEN arrived while the scan was in progress.
  *
- * Triggered by nvme_queue_scan() from AEN handling and post-reset.  MUST
+ * Asked for with nvme_admin_queue() from AEN handling and post-reset.  MUST
  * run on AdminWorker (or the foreign init task at probe time) and NEVER on
  * ctrl->unit_task — the helpers below issue nvme_submit_sync_cmd, which
  * would self-deadlock on the unit task.
@@ -497,7 +508,7 @@ void nvme_scan_namespaces(struct NVMeController *ctrl)
 
 	/* Requeue if we missed an AEN during the scan */
 	if (test_bit(NVME_AER_NOTICE_NS_CHANGED, &ctrl->events))
-		nvme_queue_scan(ctrl);
+		nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
 
 out:
 	ReleaseSemaphore(&ctrl->scan_lock);

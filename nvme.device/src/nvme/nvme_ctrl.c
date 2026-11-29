@@ -328,7 +328,7 @@ static int nvme_init_effects(struct NVMeController *ctrl, struct nvme_id_ctrl *i
  * happens.
  *
  * Strings are space-padded fixed-width per NVMe spec §5.15.2;
- * nvme_scsi.c handles trimming when populating the INQUIRY response.
+ * nvme_scsi_identity_update() cuts them to the INQUIRY fields.
  */
 static void nvme_cache_id_strings(struct NVMeController *ctrl,
 		const char *mn, const char *fr, const char *sn)
@@ -336,6 +336,7 @@ static void nvme_cache_id_strings(struct NVMeController *ctrl,
 	memcpy(ctrl->id_strings.model, mn, sizeof(ctrl->id_strings.model));
 	memcpy(ctrl->id_strings.firmware, fr, sizeof(ctrl->id_strings.firmware));
 	memcpy(ctrl->id_strings.serial, sn, sizeof(ctrl->id_strings.serial));
+	nvme_scsi_identity_update(ctrl);
 	Kprintf("[nvme] %s: model='%.40s' fw='%.8s' sn='%.20s'\n",
 		__func__,
 		ctrl->id_strings.model,

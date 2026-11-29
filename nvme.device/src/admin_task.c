@@ -9,17 +9,22 @@
  *
  * AdminWorker is the second permanent thread per controller and hosts
  * everything that needs blocking sync admin I/O:
- *   - NVMe passthrough (NSCMD_NVME_*_PASS): freeze (if CSE), submit_sync,
- *     unfreeze, ReplyMsg.
- *   - AEN-driven namespace rescan (nvme_scan_namespaces).
- *   - Firmware activation polling (nvme_fw_act_work).
+ *   - NVMe passthrough (NSCMD_NVME_*_PASS), as messages in adminPort:
+ *     freeze (if CSE), submit_sync, unfreeze, ReplyMsg.
+ *   - The jobs in enum nvme_admin_work, asked for with nvme_admin_queue():
+ *     namespace rescan, firmware activation polling, the Ctrl-Amiga-Amiga
+ *     shutdown and the drive's clock.
  *
- * Lifecycle: AdminTaskStart at probe (after UnitTaskStart so signals can
- * forward), AdminTaskStop at unprobe (before UnitTaskStop, see below).
+ * A job is a bit in ctrl->admin_work plus one shared work signal, not a
+ * message: it carries nothing and needs no reply, and a job asked for twice
+ * before it starts must run once, which a bit gives for free.
+ *
+ * Lifecycle: drv_task_spawn at probe (after the unit task's), drv_task_join
+ * at teardown (before the unit task's, see below).
  *
  * Stop order matters: stopping the unit task first leaves AdminWorker
- * blocked waiting on a completion that will never arrive.  AdminTaskStop
- * MUST run first.
+ * blocked waiting on a completion that will never arrive.  AdminWorker
+ * MUST be joined first.
  */
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
@@ -33,82 +38,88 @@
 
 #include "device.h"             /* AdminWorker proto, ProcessCommand, NVMeController */
 #include "nvme/nvme_ctrl.h"     /* struct NVMeController, NVME_CTRL_* flags */
+#include "nvme/nvme_admin.h"    /* nvme_configure_timestamp */
 #include "nvme/nvme_fw.h"       /* nvme_fw_act_work */
 #include "nvme/nvme_passthru.h" /* nvme_passthru_process */
 #include "nvme/nvme_probe.h"    /* nvme_ctrl_reset_shutdown */
 #include "nvme/nvme_scan.h"     /* nvme_scan_namespaces */
 
-/* AdminWorker owns scan_signal and fw_act_signal; callers only need to
- * poke the task so its Wait() loop drains the queued work. */
-void nvme_queue_scan(struct NVMeController *ctrl)
-{
-    if (ctrl && ctrl->admin_task)
-    {
-        struct ExecBase *SysBase = ctrl->sysBase;
-        Signal(ctrl->admin_task, 1UL << ctrl->scan_signal);
-    }
-}
-
-void nvme_queue_fw_act_work(struct NVMeController *ctrl)
-{
-    if (ctrl && ctrl->admin_task)
-    {
-        struct ExecBase *SysBase = ctrl->sysBase;
-        Signal(ctrl->admin_task, 1UL << ctrl->fw_act_signal);
-    }
-}
-
-/*
- * admin_dispatch - run the work one Wait() wakeup of AdminWorker asked for.
- *
- * Scan and firmware-activation requests, passthrough messages, and the
- * Ctrl-Amiga-Amiga shutdown, which the unit task asks for once the
- * filesystems' last I/O is done (nvme_reset_warn_tick).
- */
-static void admin_dispatch(struct NVMeController *ctrl, ULONG sigset)
+void nvme_admin_wake(struct NVMeController *ctrl)
 {
     struct ExecBase *SysBase = ctrl->sysBase;
 
-    if (sigset & (1UL << ctrl->scan_signal))
-    {
-        SetSignal(0, 1UL << ctrl->scan_signal);
+    /* AdminWorker clears admin_task before it exits, and under Forbid() it
+     * cannot run between the look and the Signal(): a task found here still
+     * exists. */
+    Forbid();
+    if (ctrl->admin_task)
+        Signal(ctrl->admin_task, 1UL << ctrl->work_signal);
+    Permit();
+}
+
+void nvme_admin_queue(struct NVMeController *ctrl, enum nvme_admin_work work)
+{
+    set_bit(work, &ctrl->admin_work);
+    nvme_admin_wake(ctrl);
+}
+
+/*
+ * admin_passthru_drain - serve the passthrough requests in adminPort.
+ *
+ * Not while the admin queue is quiesced (e.g. during a controller reset): the
+ * requests then stay in the port, and nvme_unquiesce_admin_queue() wakes
+ * AdminWorker to serve them.
+ */
+static void admin_passthru_drain(struct NVMeController *ctrl)
+{
+    struct ExecBase *SysBase = ctrl->sysBase;
+
+    if (test_bit(NVME_CTRL_ADMIN_Q_STOPPED, &ctrl->flags))
+        return;
+    struct IOStdReq *io;
+    while ((io = (struct IOStdReq *)GetMsg(ctrl->adminPort)))
+        nvme_passthru_process(ctrl, io);
+}
+
+/*
+ * admin_dispatch - do what one wakeup of AdminWorker found.
+ *
+ * Each job asked for through nvme_admin_queue(), once however often it was
+ * asked: a namespace scan; the end of a firmware activation; the
+ * Ctrl-Amiga-Amiga shutdown, which the unit task asks for once the
+ * filesystems' last I/O is done (nvme_reset_warn_tick); the drive's clock,
+ * which it asks for once the Amiga clock is set (nvme_timestamp_tick).
+ * Passthrough requests are served on every wakeup, before the shutdown.
+ */
+static void admin_dispatch(struct NVMeController *ctrl)
+{
+    if (test_and_clear_bit(NVME_ADMIN_SCAN, &ctrl->admin_work))
         nvme_scan_namespaces(ctrl);
-    }
 
-    if (sigset & (1UL << ctrl->fw_act_signal))
-    {
-        SetSignal(0, 1UL << ctrl->fw_act_signal);
+    if (test_and_clear_bit(NVME_ADMIN_FW_ACT, &ctrl->admin_work))
         nvme_fw_act_work(ctrl);
-    }
 
-    if (sigset & (1UL << ctrl->adminPort->mp_SigBit))
-    {
-        /* Skip passthrough dispatch while the admin queue is quiesced
-         * (e.g. during controller reset).  Messages stay in the port;
-         * nvme_unquiesce_admin_queue re-signals us so we drain them
-         * on resume. */
-        if (!test_bit(NVME_CTRL_ADMIN_Q_STOPPED, &ctrl->flags))
-        {
-            struct IOStdReq *io;
-            while ((io = (struct IOStdReq *)GetMsg(ctrl->adminPort)))
-                nvme_passthru_process(ctrl, io);
-        }
-    }
+    admin_passthru_drain(ctrl);
 
-    if (sigset & (1UL << ctrl->shutdown_signal))
+    if (test_and_clear_bit(NVME_ADMIN_SHUTDOWN, &ctrl->admin_work))
     {
-        SetSignal(0, 1UL << ctrl->shutdown_signal);
         nvme_ctrl_reset_shutdown(ctrl);
         nvme_device_reset_ctrl_done(ctrl->device);
     }
+
+    /* Not while a reset rebuilds the queues: nvme_reset_finish marks the
+     * clock pending again, and the unit task asks once more. */
+    if (test_and_clear_bit(NVME_ADMIN_TIMESTAMP, &ctrl->admin_work) &&
+        nvme_ctrl_state(ctrl) == NVME_CTRL_LIVE)
+        nvme_configure_timestamp(ctrl);
 }
 
 /*
  * AdminWorker - body of the per-controller admin task.
  *
- * Creates ctrl->adminPort via CreateMsgPort plus the scan, fw_act and shutdown
- * signal bits, then runs a Wait() loop dispatching by signal mask (admin_dispatch).  Exits on CTRL_C from
- * drv_task_join, clearing ctrl->admin_task so the joiner can poll.
+ * Creates ctrl->adminPort and the work signal, then waits for either and
+ * runs admin_dispatch() on every wakeup. Exits on CTRL_C from drv_task_join,
+ * clearing ctrl->admin_task so the joiner can poll.
  *
  * Spawned via drv_task_spawn(SysBase, ctrl, AdminWorker, ...) at probe time.
  */
@@ -125,25 +136,11 @@ void AdminWorker(struct NVMeController *ctrl, struct Task *parent)
         goto fail;
     }
 
-    ctrl->scan_signal = AllocSignal(-1);
-    if (ctrl->scan_signal == -1)
+    ctrl->work_signal = AllocSignal(-1);
+    if (ctrl->work_signal == -1)
     {
-        Kprintf("[nvme] %s: failed to allocate scan signal\n", __func__);
+        Kprintf("[nvme] %s: failed to allocate the work signal\n", __func__);
         goto free_admin_port;
-    }
-
-    ctrl->fw_act_signal = AllocSignal(-1);
-    if (ctrl->fw_act_signal == -1)
-    {
-        Kprintf("[nvme] %s: failed to allocate fw_act signal\n", __func__);
-        goto free_scan_signal;
-    }
-
-    ctrl->shutdown_signal = AllocSignal(-1);
-    if (ctrl->shutdown_signal == -1)
-    {
-        Kprintf("[nvme] %s: failed to allocate shutdown signal\n", __func__);
-        goto free_fw_act_signal;
     }
 
     ctrl->admin_task = FindTask(NULL);
@@ -152,23 +149,19 @@ void AdminWorker(struct NVMeController *ctrl, struct Task *parent)
     KprintfT("[nvme] %s: admin worker running (port=%lx)\n",
             __func__, (ULONG)ctrl->adminPort);
 
-    ULONG waitMask = (1UL << ctrl->adminPort->mp_SigBit) | (1UL << ctrl->scan_signal) |
-                     (1UL << ctrl->fw_act_signal) | (1UL << ctrl->shutdown_signal) | SIGBREAKF_CTRL_C;
+    const ULONG waitMask = (1UL << ctrl->adminPort->mp_SigBit) | (1UL << ctrl->work_signal) |
+                           SIGBREAKF_CTRL_C;
     ULONG sigset;
 
     do
     {
         sigset = Wait(waitMask);
-        admin_dispatch(ctrl, sigset);
+        admin_dispatch(ctrl);
     } while ((sigset & SIGBREAKF_CTRL_C) == 0);
 
     Kprintf("[nvme] %s: admin worker stopping\n", __func__);
 
-    FreeSignal(ctrl->shutdown_signal);
-free_fw_act_signal:
-    FreeSignal(ctrl->fw_act_signal);
-free_scan_signal:
-    FreeSignal(ctrl->scan_signal);
+    FreeSignal(ctrl->work_signal);
 free_admin_port:
     DeleteMsgPort(ctrl->adminPort);
     ctrl->adminPort = NULL;

@@ -186,6 +186,7 @@ static int nvme_init_ctrl(struct NVMeController *ctrl, unsigned long quirks)
     _NewMinList(&ctrl->namespaces);
     InitSemaphore(&ctrl->scan_lock);
     ctrl->quirks = quirks;
+    nvme_scsi_identity_update(ctrl); /* the placeholders, until Identify Controller */
     return 0;
 }
 
@@ -401,8 +402,8 @@ static int nvme_disable_ctrl(struct NVMeController *ctrl)
  * the namespace scan flavor appropriate to its task context:
  *   - probe runs on a foreign task → nvme_scan_namespaces (sync, units
  *     visible before probe returns so openLib can find them).
- *   - reset runs on the unit task  → nvme_queue_scan (async, spawns
- *     a fresh ScanWorker; sync admin from the unit task deadlocks).
+ *   - reset runs on the unit task  → NVME_ADMIN_SCAN (async, on
+ *     AdminWorker; sync admin from the unit task deadlocks).
  *
  * NVME_CTRL_STARTED_ONCE is intentionally not set — nothing in the
  * compiled Amiga sources reads it.
@@ -985,11 +986,16 @@ void nvme_reset_finish(struct NVMeController *ctrl, BOOL ok)
     nvme_change_ctrl_state(ctrl, NVME_CTRL_LIVE);
 
     /* Re-arm AEN and release the I/O msgPort.  Reset runs on the unit
-     * task, so we MUST defer the rescan via nvme_queue_scan (signals
-     * the unit task to spawn a ScanWorker); a sync nvme_scan_namespaces
-     * here would deadlock on its own admin completions. */
+     * task, so we MUST leave the rescan to AdminWorker (NVME_ADMIN_SCAN);
+     * a sync nvme_scan_namespaces here would deadlock on its own admin
+     * completions. */
     nvme_start_ctrl(ctrl);
-    nvme_queue_scan(ctrl);
+    nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
+
+    /* The reset zeroed the drive's clock.  Setting it waits for the Set
+     * Features, which this task must not do: nvme_timestamp_tick has
+     * AdminWorker set it. */
+    ctrl->timestamp_pending = (ctrl->oncs & NVME_CTRL_ONCS_TIMESTAMP) != 0;
 
     KprintfT("[nvme] reset: complete, controller LIVE\n");
 }

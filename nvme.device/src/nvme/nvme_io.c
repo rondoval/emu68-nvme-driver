@@ -25,6 +25,7 @@
 
 #include <exec/errors.h>
 #include <devices/trackdisk.h> /* TDERR_WriteProt */
+#include <devices/scsidisk.h> /* HD_SCSICMD */
 #include <timing.h>
 
 #include <device.h>
@@ -32,7 +33,7 @@
 #include <nvme/nvme_completion.h>
 #include <nvme/nvme_io.h>
 #include <nvme/nvme_queue.h> /* nvme_inflight_claim, nvme_inflight_release */
-#include <vdrive.h>
+#include <vdrive/vdrive.h>
 
 #define NVME_PRP_ENTRIES_PER_PAGE (NVME_CTRL_PAGE_SIZE / sizeof(u64)) /* 512 */
 
@@ -858,6 +859,28 @@ BYTE nvme_io_context_pump(struct nvme_io_context *ctx)
 }
 
 /*
+ * nvme_io_finish - set a finished client request's outcome, before its reply.
+ *
+ * @io:     the client's request
+ * @error:  the operation's io_Error, 0 on success
+ * @actual: the bytes moved on success
+ *
+ * An HD_SCSICMD completes through its SCSI target (nvme_scsi_finish()): its
+ * scsi_Actual, status and sense data, and io_Error; any other request gets
+ * io_Error @error and io_Actual @actual, 0 on a failure.
+ */
+void nvme_io_finish(struct IOStdReq *io, BYTE error, ULONG actual)
+{
+    if (io->io_Command == HD_SCSICMD)
+    {
+        nvme_scsi_finish(io, error);
+        return;
+    }
+    io->io_Error = error;
+    io->io_Actual = error ? 0 : actual;
+}
+
+/*
  * nvme_io_context_finish - last sibling completed: stamp io_Error and
  * io_Actual, ReplyMsg the originating IOStdReq, and slab_free @ctx.
  */
@@ -874,8 +897,7 @@ void nvme_io_context_finish(struct nvme_io_context *ctx)
     if (ctx->data_precached && ctx->opcode == nvme_cmd_read)
         nvme_cache_inval(ctx->user_data, ctx->total_bytes);
 
-    io->io_Error = err;
-    io->io_Actual = err ? 0 : ctx->total_bytes;
+    nvme_io_finish(io, err, ctx->total_bytes);
 
     KprintfT("[nvme] ctx_finish: io=%lx err=%ld actual=%lu (ctx=%lx)\n",
              (ULONG)io, (LONG)err, (ULONG)io->io_Actual, (ULONG)ctx);
@@ -915,7 +937,7 @@ void nvme_io_context_finish(struct nvme_io_context *ctx)
  * nvme_write_allowed - the write fence
  *
  * A virtual drive's blocks belong to nvmevd.device: on the namespace itself they
- * are read-only to every client but that device (mounter/vdrive.h).
+ * are read-only to every client but that device (mounter/vdrive/vdrive.h).
  */
 static BOOL nvme_write_allowed(struct NVMeUnit *unit, struct IOStdReq *io, u64 lba, u64 blocks)
 {

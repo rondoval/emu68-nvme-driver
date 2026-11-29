@@ -148,7 +148,6 @@ static BOOL nvme_io_idle(struct NVMeController *ctrl)
  */
 static void nvme_reset_warn_tick(struct NVMeController *ctrl)
 {
-    struct ExecBase *SysBase = ctrl->sysBase;
     const u16 idle_ticks = NVME_RESET_IDLE_MS / UNIT_TASK_POLL_DELAY_MS;
     const u16 deadline_ticks = NVME_RESET_DEADLINE_MS / UNIT_TASK_POLL_DELAY_MS;
 
@@ -177,8 +176,34 @@ static void nvme_reset_warn_tick(struct NVMeController *ctrl)
                 ctrl->reset_idle_ticks >= idle_ticks ? "idle" : "deadline",
                 (ULONG)ctrl->reset_ticks * UNIT_TASK_POLL_DELAY_MS);
         ctrl->reset_phase = NVME_RESET_SHUTDOWN;
-        Signal(ctrl->admin_task, 1UL << ctrl->shutdown_signal);
+        nvme_admin_queue(ctrl, NVME_ADMIN_SHUTDOWN);
     }
+}
+
+/*
+ * nvme_timestamp_tick - have the drive's clock set once the Amiga's is.
+ *
+ * Called on every unit-task tick.  nvme_configure_timestamp() leaves the
+ * drive's clock pending while the Amiga clock still counts from 1978, and
+ * a controller reset zeroes it (nvme_reset_finish).  Every
+ * NVME_TIMESTAMP_CHECK_MS this looks at the system time; once it is set,
+ * AdminWorker sets the drive's clock: the Set Features is one this task
+ * must not wait for.  A clock that is never set costs one look every
+ * NVME_TIMESTAMP_CHECK_MS.
+ *
+ * @ctrl:      the controller
+ * @TimerBase: the unit task's open timer.device
+ */
+static void nvme_timestamp_tick(struct NVMeController *ctrl, struct Device *TimerBase)
+{
+    const u16 check_ticks = NVME_TIMESTAMP_CHECK_MS / UNIT_TASK_POLL_DELAY_MS;
+
+    if (!ctrl->timestamp_pending || ++ctrl->timestamp_ticks < check_ticks)
+        return;
+
+    ctrl->timestamp_ticks = 0;
+    if (nvme_clock_is_set(TimerBase))
+        nvme_admin_queue(ctrl, NVME_ADMIN_TIMESTAMP);
 }
 
 /*
@@ -277,6 +302,7 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
 
             nvme_tick_watchdog(ctrl);
             nvme_reset_warn_tick(ctrl);
+            nvme_timestamp_tick(ctrl, tick.req->tr_node.io_Device);
 #ifdef PROFILE
             if (++ctrl->perf_ticks >= 2000 / UNIT_TASK_POLL_DELAY_MS)
             {
@@ -312,7 +338,7 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
         struct IOStdReq *pio;
         while ((pio = (struct IOStdReq *)RemHead((struct List *)&ctrl->io_pending)))
         {
-            pio->io_Error = IOERR_ABORTED;
+            nvme_io_finish(pio, IOERR_ABORTED, 0);
             nvme_reply(ctrl->device, pio);
         }
 

@@ -338,6 +338,7 @@ static int nvme_ns_info_from_identify(struct NVMeController *ctrl,
 	info->ms = le16(id->lbaf[lbaf].ms);
 	info->pi_type = id->dps & NVME_NS_DPS_PI_MASK;
 	info->deac = (id->dlfeat & 0x7) == 0x1 && (id->dlfeat & (1 << 3));
+	info->thin = (id->nsfeat & NVME_NS_FEAT_THIN) != 0;
 
 	if (ctrl->quirks & NVME_QUIRK_BOGUS_NID)
 	{

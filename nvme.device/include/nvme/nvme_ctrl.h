@@ -6,6 +6,7 @@
 #include <nvme/nvme_queue.h> /* struct nvme_queue embedded in NVMeController */
 #include <dma_mem.h>		 /* struct dma_mem_ctx, region DMA pool */
 #include <perf.h>		 /* [nvme] datapath timing (PERF_T0/PERF_ADD, struct perf) */
+#include "scsi/scsi_target.h"	 /* struct ScsiIdentity, INQUIRY's strings */
 
 /* Datapath perf slots (emu68-common <perf.h>), reported as [nvme] every ~2 s
  * from the unit task's watchdog tick.  Order must match nvme_perf_names[] in
@@ -253,6 +254,15 @@ enum nvme_reset_phase
 	NVME_RESET_SHUTDOWN, /* AdminWorker asked to shut the controller down */
 };
 
+/* AdminWorker's jobs: bit numbers in ctrl->admin_work (nvme_admin_queue). */
+enum nvme_admin_work : u8
+{
+	NVME_ADMIN_SCAN,      /* rescan the namespaces (nvme_scan_namespaces) */
+	NVME_ADMIN_FW_ACT,    /* finish a firmware activation (nvme_fw_act_work) */
+	NVME_ADMIN_SHUTDOWN,  /* shut down for Ctrl-Amiga-Amiga (nvme_ctrl_reset_shutdown) */
+	NVME_ADMIN_TIMESTAMP, /* set the drive's clock (nvme_configure_timestamp) */
+};
+
 enum nvme_ctrl_flags
 {
 	NVME_CTRL_ADMIN_Q_STOPPED = 0,
@@ -308,9 +318,9 @@ struct NVMeController
 	                             * unit task before io_pending is drained. */
 
 	struct Task *admin_task; /* AdminWorker handling blocking admin operations. */
-	BYTE scan_signal; /* Signal bit requesting namespace rescan work. */
-	BYTE fw_act_signal; /* Signal bit requesting firmware-activation follow-up. */
-	BYTE shutdown_signal; /* Signal bit: AdminWorker shuts down for Ctrl-Amiga-Amiga. */
+	BYTE work_signal; /* Signal bit that wakes AdminWorker for admin_work or adminPort. */
+	unsigned long admin_work; /* enum nvme_admin_work bits asked for and not yet started;
+	                           * kcompat.h bitops only, which make every access. */
 	struct MsgPort *adminPort; /* Passthrough and admin-only request port. */
 
 	/* Ctrl-Amiga-Amiga drain (nvme_reset_warn_tick, unit task only). */
@@ -319,6 +329,10 @@ struct NVMeController
 	u16 reset_idle_ticks; /* consecutive ticks with no I/O */
 	u32 reset_activity; /* io_activity at the previous tick */
 	u32 io_activity; /* bumped for every request the unit task takes from msgPort */
+
+	/* Drive clock waiting for the Amiga's (nvme_configure_timestamp, nvme_timestamp_tick). */
+	BOOL timestamp_pending; /* the drive's clock still has to be set */
+	u16 timestamp_ticks; /* unit-task ticks since the Amiga clock was last looked at */
 
 	/* Shared allocation state. */
 	struct dma_mem_ctx dma_ctx; /* Emu68 (DMA-reachable) RAM regions; backs dmaPool */
@@ -350,6 +364,7 @@ struct NVMeController
 	enum nvme_ctrl_state state; /* Current driver lifecycle state for the controller. */
 	enum nvme_ctrl_type cntrltype; /* Controller type reported by Identify. */
 	struct NVMeIdentifyStrings id_strings; /* Cached serial, model, and firmware strings. */
+	struct ScsiIdentity scsi_identity; /* INQUIRY's strings, from id_strings; rebuilt with them (nvme_scsi_identity_update()). */
 	struct nvme_effects_log *effects; /* Cached Command Effects Log, if allocated. */
 	u32 aen_result; /* Last AEN payload cached for follow-up handling. */
 	unsigned long events; /* Pending async-event bits raised by AEN processing. */
@@ -539,5 +554,31 @@ int nvme_init_identify(struct NVMeController *ctrl);
  * (write-zeroes max, DSM ranges) from Identify Controller (CNS=0x06).
  */
 int nvme_init_non_mdts_limits(struct NVMeController *ctrl);
+
+/* ------------------------------------------------------------------ */
+/* admin_task.c — asking AdminWorker for work, from any task           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * nvme_admin_queue - ask AdminWorker to do @work.
+ *
+ * Asked again before it starts, it is still done once. Asked while it runs,
+ * it is done again afterwards. Before AdminWorker runs or after it has
+ * stopped, the request only stays recorded.
+ *
+ * @ctrl: the controller
+ * @work: the job
+ */
+void nvme_admin_queue(struct NVMeController *ctrl, enum nvme_admin_work work);
+
+/*
+ * nvme_admin_wake - have AdminWorker look at its work and adminPort again.
+ *
+ * For a port that was quiesced (nvme_unquiesce_admin_queue). Does nothing
+ * when AdminWorker is not running.
+ *
+ * @ctrl: the controller
+ */
+void nvme_admin_wake(struct NVMeController *ctrl);
 
 #endif /* NVME_CTRL_H */

@@ -455,12 +455,18 @@ int nvme_set_features(struct NVMeController *dev, unsigned int fid,
  * nvme_configure_timestamp - synchronize the controller's internal timestamp
  *
  * If the controller supports the Timestamp feature (ONCS bit 6), sets it to
- * the current real-wall-clock time in milliseconds.  Called once during
- * controller initialization so that the device's internal event log timestamps
- * are aligned with host time.
+ * the current real-wall-clock time in milliseconds, so that the device's
+ * internal event log timestamps are aligned with host time.  Called during
+ * controller initialization, and by AdminWorker once the Amiga clock is set.
+ *
+ * While the Amiga clock still counts from 1978 (a driver in ROM probes before
+ * it is loaded), nothing is sent: the clock is marked pending and the unit
+ * task has AdminWorker call this again once it is set (nvme_timestamp_tick).
+ * Must not run on the unit task: it waits for the Set Features.
  *
  * @ctrl: controller to configure
- * Returns: 0 on success or if the feature is not supported, non-zero on error
+ * Returns: 0 on success, if the feature is not supported or if the clock is
+ *          not set yet; non-zero on error
  */
 int nvme_configure_timestamp(struct NVMeController *ctrl)
 {
@@ -468,7 +474,15 @@ int nvme_configure_timestamp(struct NVMeController *ctrl)
     if (!(ctrl->oncs & NVME_CTRL_ONCS_TIMESTAMP))
         return 0;
 
-    __le64 ts __attribute__((aligned(4))) = le64(nvme_unix_time_ms(SysBase));
+    s64 now_ms = nvme_unix_time_ms(SysBase);
+    ctrl->timestamp_pending = (now_ms == 0);
+    if (ctrl->timestamp_pending)
+    {
+        KprintfT("[nvme] %s: Amiga clock not set yet, drive clock deferred\n", __func__);
+        return 0;
+    }
+
+    __le64 ts __attribute__((aligned(4))) = le64(now_ms);
     int ret = nvme_set_features(ctrl, NVME_FEAT_TIMESTAMP, 0, &ts, sizeof(ts), NULL);
     if (ret)
         Kprintf("[nvme] %s: could not set timestamp (%ld)\n", __func__, ret);
@@ -520,19 +534,24 @@ int nvme_configure_irq_coalesce(struct NVMeController *ctrl)
  */
 int nvme_configure_host_options(struct NVMeController *ctrl)
 {
-    struct nvme_feat_host_behavior *host;
-    host = dma_zalloc(ctrl->dmaPool, DMA_ALIGN_MIN, sizeof(*host));
-    if (!host)
-        return 0;
+    u8 acre = 0;
+    u8 lbafee = 0;
 
     /* Don't bother enabling the feature if retry delay is not reported */
     if (ctrl->crdt[0])
-        host->acre = NVME_ENABLE_ACRE;
+        acre = NVME_ENABLE_ACRE;
     if (ctrl->ctratt & NVME_CTRL_ATTR_ELBAS)
-        host->lbafee = NVME_ENABLE_LBAFEE;
+        lbafee = NVME_ENABLE_LBAFEE;
 
-    if (!host->acre && !host->lbafee)
+    if (!acre && !lbafee)
         return 0;
+
+    /* Allocated only once there is something to send, as in Linux */
+    struct nvme_feat_host_behavior *host = dma_zalloc(ctrl->dmaPool, DMA_ALIGN_MIN, sizeof(*host));
+    if (!host)
+        return 0;
+    host->acre = acre;
+    host->lbafee = lbafee;
 
     int ret = nvme_set_features(ctrl, NVME_FEAT_HOST_BEHAVIOR, 0,
                                 host, sizeof(*host), NULL);

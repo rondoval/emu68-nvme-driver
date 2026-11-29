@@ -15,6 +15,7 @@
 #include "devices/nvme.h"
 #include "nvme/nvme_ctrl.h"
 #include "device.h"
+#include "geometry/chs_geometry.h"
 
 static const UWORD SupportedCommands[] = {
     CMD_READ,
@@ -128,8 +129,9 @@ static void do_nscmd_unit_info(struct IOStdReq *io, struct NVMeUnit *unit)
 
 /*
  * Handle TD_GETGEOMETRY inline.
- * Returns cached geometry from the unit; zeros until Phase 2 populates
- * the fields via Identify Namespace.
+ * The geometry is the mounter's rule for the namespace's size (ChsFromBlocks()),
+ * the one its virtual drives and usbscsi.device report too; dg_TotalSectors
+ * stops at 0xFFFFFFFF, the cylinders cover a larger namespace.
  */
 static void do_td_getgeometry(struct IOStdReq *io, struct NVMeUnit *unit)
 {
@@ -144,16 +146,10 @@ static void do_td_getgeometry(struct IOStdReq *io, struct NVMeUnit *unit)
         return;
     }
 
-    /* Capacity in blocks of dg_SectorSize, capped at ULONG_MAX for large drives */
-    ULONG totalSectors = (unit->logicalSectors > 0xFFFFFFFFUL) ? 0xFFFFFFFFUL
-                                                               : (ULONG)unit->logicalSectors;
-
-    dg->dg_SectorSize = (unit->blockSize != 0) ? unit->blockSize : 512;
-    dg->dg_TotalSectors = totalSectors;
-    dg->dg_Cylinders = 0; /* Phase 2: derive from Identify Controller */
-    dg->dg_CylSectors = 0;
-    dg->dg_Heads = 0;
-    dg->dg_TrackSectors = 0;
+    const ULONG blockSize = (unit->blockSize != 0) ? unit->blockSize : 512;
+    struct ChsGeometry chs;
+    ChsFromBlocks(unit->logicalSectors, blockSize, &chs);
+    ChsToDriveGeometry(&chs, unit->logicalSectors, blockSize, dg);
     dg->dg_BufMemType = MEMF_PUBLIC | MEMF_FAST;
     dg->dg_DeviceType = DG_DIRECT_ACCESS;
     dg->dg_Flags = 0; /* Fixed media, not removable */
@@ -161,8 +157,8 @@ static void do_td_getgeometry(struct IOStdReq *io, struct NVMeUnit *unit)
 
     io->io_Actual = sizeof(struct DriveGeometry);
     io->io_Error = 0;
-    KprintfT("[nvme] TD_GETGEOMETRY: blockSize=%lu logicalSectors=%lu totalSectors=%lu\n",
-             unit->blockSize, (ULONG)unit->logicalSectors, totalSectors);
+    KprintfT("[nvme] TD_GETGEOMETRY: blockSize=%lu totalSectors=%lu, %lu x %lu x %lu\n",
+             blockSize, dg->dg_TotalSectors, dg->dg_Cylinders, dg->dg_Heads, dg->dg_TrackSectors);
 }
 
 /*

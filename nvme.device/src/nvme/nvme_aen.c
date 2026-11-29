@@ -67,7 +67,7 @@ static BOOL nvme_handle_aen_notice(struct NVMeController *ctrl, u32 result)
 	{
 	case NVME_AER_NOTICE_NS_CHANGED:
 		set_bit(NVME_AER_NOTICE_NS_CHANGED, &ctrl->events);
-		nvme_queue_scan(ctrl);
+		nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
 		break;
 	case NVME_AER_NOTICE_FW_ACT_STARTING:
 		/*
@@ -78,7 +78,7 @@ static BOOL nvme_handle_aen_notice(struct NVMeController *ctrl, u32 result)
 		if (nvme_change_ctrl_state(ctrl, NVME_CTRL_RESETTING))
 		{
 			requeue = FALSE;
-			nvme_queue_fw_act_work(ctrl);
+			nvme_admin_queue(ctrl, NVME_ADMIN_FW_ACT);
 		}
 		break;
 	case NVME_AER_NOTICE_DISC_CHANGED:

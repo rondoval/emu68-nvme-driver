@@ -93,7 +93,10 @@ read/written, power-on hours, unsafe shutdowns, and media errors.
 
 Current values of common controller features (power management,
 temperature threshold, volatile write cache, queue counts, and others),
-with lightweight decoding.
+with lightweight decoding. Error Recovery is read for the unit's
+namespace, where NVMe keeps it. A feature the drive does not have, by its
+Identify Controller data, shows as `not supported`: Keep Alive, for
+instance, which PCIe drives seldom implement.
 
 ## Log commands
 
