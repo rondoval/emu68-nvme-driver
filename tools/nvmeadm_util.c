@@ -85,17 +85,9 @@ void print_feature_value(CONST_STRPTR label, UBYTE fid, ULONG value)
                    (ULONG)(((value & 0x1UL) != 0) ? "enabled" : "disabled"));
             break;
         case NVME_FEAT_KATO:
-            Printf((CONST_STRPTR)"%-24s 0x%08lx  %lu x 100ms\n",
-                   (ULONG)label, value, value & 0xffffUL);
-            break;
-        case NVME_FEAT_HOST_MEM_BUF:
-            Printf((CONST_STRPTR)"%-24s 0x%08lx  %s\n",
-                   (ULONG)label, value,
-                   (ULONG)(((value & 0x1UL) != 0) ? "enabled" : "disabled"));
-            break;
-        case NVME_FEAT_TIMESTAMP:
-            Printf((CONST_STRPTR)"%-24s 0x%08lx\n",
-                   (ULONG)label, value);
+            /* KATO is all 32 bits, in milliseconds */
+            Printf((CONST_STRPTR)"%-24s 0x%08lx  %lu ms\n",
+                   (ULONG)label, value, value);
             break;
         case NVME_FEAT_SANITIZE:
             Printf((CONST_STRPTR)"%-24s 0x%08lx  no-deallocate=%s\n",

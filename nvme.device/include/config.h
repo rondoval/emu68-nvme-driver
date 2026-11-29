@@ -59,6 +59,13 @@
 #define STACK_SIZE              65535
 #define UNIT_TASK_PRIORITY      10
 #define UNIT_TASK_POLL_DELAY_MS 100
+/* The drive's clock (Timestamp feature) is set only from a real date.  Until the
+ * Amiga clock is loaded at boot, the system time counts from 1 January 1978, and a
+ * driver in ROM probes before that.  A time before this one (1 January 2026,
+ * 00:00 UTC, in seconds since 1978) counts as not set yet. */
+#define NVME_CLOCK_SET_AFTER    1514764800UL
+/* How often the unit task looks at the Amiga clock while the drive's waits for it */
+#define NVME_TIMESTAMP_CHECK_MS 10000
 /* Command timeout: 5 seconds */
 #define CMD_TIMEOUT_MS          5000
 

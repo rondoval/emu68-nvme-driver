@@ -7,6 +7,7 @@
  * checks, ktime).  This header provides just enough surface to compile that
  * code against the Amiga build environment.  The shims are deliberately
  * minimal: uniprocessor m68k semantics, plain memory accesses, no SMP barriers.
+ * The bitops are emu68-common's bitops.h, atomic on the one 68k.
  */
 #ifndef _NVME_KCOMPAT_H
 #define _NVME_KCOMPAT_H
@@ -48,33 +49,8 @@
  * CQE).  Not needed after a device read (the library would no-op it anyway). */
 #define nvme_cache_inval(addr, len) cache_post_dma((APTR)(addr), (len), 0)
 
-/* ---- bitops (uniprocessor) --------------------------------------- */
-static inline int test_bit(unsigned bit, const volatile unsigned long *addr)
-{
-	return (*addr >> bit) & 1UL;
-}
-static inline void set_bit(unsigned bit, volatile unsigned long *addr)
-{
-	*addr |= (1UL << bit);
-}
-static inline void clear_bit(unsigned bit, volatile unsigned long *addr)
-{
-	*addr &= ~(1UL << bit);
-}
-static inline int test_and_set_bit(unsigned bit, volatile unsigned long *addr)
-{
-	unsigned long mask = 1UL << bit;
-	int prev = (*addr & mask) ? 1 : 0;
-	*addr |= mask;
-	return prev;
-}
-static inline int test_and_clear_bit(unsigned bit, volatile unsigned long *addr)
-{
-	unsigned long mask = 1UL << bit;
-	int prev = (*addr & mask) ? 1 : 0;
-	*addr &= ~mask;
-	return prev;
-}
+/* ---- bitops: emu68-common's, atomic on the one 68k ------------- */
+#include <bitops.h> /* test_bit, set_bit, clear_bit, test_and_set_bit, test_and_clear_bit */
 
 /* ---- string + format -------------------------------------------- */
 /* Linux memchr_inv(): return the first byte that differs from c, or NULL
@@ -108,9 +84,10 @@ static inline int check_shl_overflow(u32 value, u32 shift, u32 *result)
 	return 0;
 }
 
-/* Wall-clock helper for NVMe's Timestamp feature payload.
- * Returns Unix-epoch milliseconds. */
+/* Wall-clock helpers for NVMe's Timestamp feature payload. */
+struct Device;
 s64 nvme_unix_time_ms(struct ExecBase *SysBase);
+BOOL nvme_clock_is_set(struct Device *TimerBase);
 
 /* ---- misc -------------------------------------------------------- */
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))

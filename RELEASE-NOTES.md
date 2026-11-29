@@ -1,3 +1,46 @@
+# Release notes — nvme.device 1.9
+
+Changes since v1.8.
+
+---
+
+## Breaking changes
+
+None.
+
+---
+
+## Bug fixes
+
+- **An admin command sent without a buffer no longer lets the drive write to memory
+  address 0.** A command that moves data, sent through `NSCMD_NVME_ADMIN_PASS` with no
+  buffer, gets a scratch page for it instead, whose contents are dropped.
+- **`nvmeadm get-feature` no longer has the drive write to memory address 0.** Reading the
+  Timestamp and Host Memory Buffer features gave the drive no buffer for the data they
+  return, so it wrote that data, up to 4 KiB, at address 0. They now get a buffer, and
+  their values are shown: the drive's clock, and the size of the memory it borrows.
+- **The drive's clock is set from the real time.** With `nvme.device` in a Kickstart image,
+  the driver starts before the Amiga's clock is loaded, and set the drive's clock to
+  1 January 1978. It now waits until the Amiga's clock holds a date, and sets the drive's
+  clock again after a drive reset, which zeroes it. The drive uses its clock for the times
+  in its own logs.
+- **`nvmeadm get-feature` no longer reports failures that are not there.** Error Recovery is
+  read for the unit's namespace, where newer drives keep it, instead of failing with
+  status 0x0B. A feature the drive does not have, such as Keep Alive on most PCIe drives,
+  shows as "not supported" instead of failing with status 0x02. The Keep Alive timeout is
+  shown in milliseconds; it was misread as a count of 100 ms steps.
+- **No more memory lost at start-up** on drives that report no command retry delay: the
+  buffer for the Host Behavior Support feature was allocated, then not used and not freed.
+
+---
+
+## Documentation
+
+- The README says which modules to leave out of a custom Kickstart image:
+  `gic400.library` and Emu68's other built-in modules, which Emu68 supplies itself.
+
+---
+
 # Release notes — nvme.device 1.8
 
 Changes since v1.7.

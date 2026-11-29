@@ -928,18 +928,16 @@ void nvme_quiesce_admin_queue(struct NVMeController *ctrl)
 /*
  * nvme_unquiesce_admin_queue - resume admin port dispatch.
  *
- * Clears NVME_CTRL_ADMIN_Q_STOPPED and self-signals AdminWorker on
- * the adminPort signal bit so the wait loop drains any IOCTLs that
- * accumulated during the quiesce.  No-op if not currently quiesced.
+ * Clears NVME_CTRL_ADMIN_Q_STOPPED and wakes AdminWorker
+ * (nvme_admin_wake) so it drains any IOCTLs that accumulated during
+ * the quiesce.  No-op if not currently quiesced.
  */
 void nvme_unquiesce_admin_queue(struct NVMeController *ctrl)
 {
     if (!ctrl)
         return;
-    struct ExecBase *SysBase = ctrl->sysBase;
     if (!test_and_clear_bit(NVME_CTRL_ADMIN_Q_STOPPED, &ctrl->flags))
         return;
     Kprintf("[nvme] %s: admin queue unquiesced\n", __func__);
-    if (ctrl->admin_task && ctrl->adminPort)
-        Signal(ctrl->admin_task, 1UL << ctrl->adminPort->mp_SigBit);
+    nvme_admin_wake(ctrl);
 }

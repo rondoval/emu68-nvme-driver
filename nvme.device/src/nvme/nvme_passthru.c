@@ -9,7 +9,8 @@
  * Sequence:
  *   1. validate the user struct + opcode; refuse what would destroy a
  *      virtual drive's blocks
- *   2. bounce the data buffer if PiStorm DMA can't reach it
+ *   2. bounce the data buffer if PiStorm DMA can't reach it, or give a
+ *      command that moves data without one a scratch page
  *   3. assemble the nvme_command SQE from the user's CDW fields
  *   4. nvme_passthru_start  -> freeze the I/O queue if CSE bits set
  *   5. nvme_submit_sync_cmd -> ring admin doorbell, Wait on completion
@@ -80,6 +81,23 @@ static BOOL nvme_destroys_data(const struct NVMePassthruCmd *uc)
     default:
         return FALSE;
     }
+}
+
+/*
+ * nvme_passthru_moves_data - TRUE if the opcode moves data through its PRPs.
+ *
+ * Bits 1:0 of an admin opcode give its data transfer direction (NVMe Base 2.1
+ * Figure 141): 00b none, 01b host to controller, 10b controller to host, 11b
+ * both.  Create I/O SQ and CQ say 01b, but their PRP1 is the queue's address,
+ * which the drive keeps using: never one to give a scratch page.
+ */
+static BOOL nvme_passthru_moves_data(u8 opcode)
+{
+    const u8 data_transfer_mask = 0x03; /* opcode bits 1:0 */
+
+    if (opcode == nvme_admin_create_sq || opcode == nvme_admin_create_cq)
+        return FALSE;
+    return (opcode & data_transfer_mask) != 0;
 }
 
 /*
@@ -161,7 +179,7 @@ static void nvme_passthru_end(struct NVMeController *ctrl, u32 effects)
     }
 
     if (effects & (NVME_CMD_EFFECTS_NIC | NVME_CMD_EFFECTS_NCC))
-        nvme_queue_scan(ctrl);
+        nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
 }
 
 static inline void reply_passthru(struct ExecBase *SysBase, struct IOStdReq *io, BYTE error)
@@ -264,6 +282,27 @@ void nvme_passthru_process(struct NVMeController *ctrl, struct IOStdReq *io)
                  (ULONG)bounce, (ULONG)uc->pt_Addr, (ULONG)uc->pt_DataLen);
     }
 
+    /* A command that moves data without a buffer would leave PRP1 at 0, and
+     * the drive would write, or read, at bus address 0: RAM on a Pi.  Get
+     * Features returns a data structure for some features (Timestamp, Host
+     * Memory Buffer) whatever the caller passed.  Such a command gets a
+     * zeroed scratch page instead, dropped afterwards: one page holds every
+     * Feature data structure and an Identify. */
+    void *scratch = NULL;
+    ULONG dma_len = uc->pt_DataLen;
+    if ((!dma_buf || !dma_len) && nvme_passthru_moves_data(uc->pt_Opcode))
+    {
+        scratch = dma_zalloc(ctrl->dmaPool, NVME_CTRL_PAGE_SIZE, NVME_CTRL_PAGE_SIZE);
+        if (!scratch)
+        {
+            Kprintf("[nvme] passthru: scratch page alloc failed\n");
+            reply_passthru(SysBase, io, IOERR_BADADDRESS);
+            return;
+        }
+        dma_buf = scratch;
+        dma_len = NVME_CTRL_PAGE_SIZE;
+    }
+
     /* Build the SQE.  The common view of struct nvme_command covers
      * every admin opcode we care about (Identify, Get/Set Features,
      * Get Log Page, Format NVM, Sanitize, FW Commit, …). */
@@ -291,9 +330,10 @@ void nvme_passthru_process(struct NVMeController *ctrl, struct IOStdReq *io)
      * ctrl->unit_task, so Wait-on-completion can't self-deadlock. */
     union nvme_result result;
     result.u32 = 0;
-    int status = nvme_submit_sync_cmd(ctrl, &cmd, &result, dma_buf, uc->pt_DataLen);
+    int status = nvme_submit_sync_cmd(ctrl, &cmd, &result, dma_buf, dma_len);
 
     nvme_passthru_end(ctrl, effects);
+    dma_free(ctrl->dmaPool, scratch);
 
     /* Read direction: copy bounce back into the user buffer.  We don't
      * know which direction without consulting the opcode tables, so

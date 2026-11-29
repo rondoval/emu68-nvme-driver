@@ -23,10 +23,13 @@
 /*
  * nvme_unix_time_ms - Unix-epoch wall-clock time in milliseconds.
  *
- * Single caller: nvme_configure_timestamp() during controller probe,
- * which feeds the value to NVMe Set Features(Timestamp) so the device's
- * internal event/error log entries line up with host time.  One-shot,
- * so per-call timer.device open/close is fine.
+ * Single caller: nvme_configure_timestamp(), which feeds the value to NVMe
+ * Set Features(Timestamp) so the device's internal event/error log entries
+ * line up with host time.  It runs once per clock setting, so per-call
+ * timer.device open/close is fine.
+ *
+ * Returns 0 while the Amiga clock is not set (see nvme_clock_is_set()) or
+ * timer.device cannot be opened.
  *
  * AmigaOS epoch is 1978-01-01 UTC; Unix is 1970-01-01 UTC.
  * Offset = 8 * 365 days + 2 leap days (1972, 1976) = 2922 days
@@ -51,8 +54,10 @@ s64 nvme_unix_time_ms(struct ExecBase *SysBase)
 		struct timeval tv;
 		GetSysTime(&tv);
 		CloseDevice((struct IORequest *)tr);
-		s64 ms = ((s64)tv.tv_secs + AMIGA_TO_UNIX_EPOCH_SEC) * 1000LL
-		   + (s64)tv.tv_micro / 1000LL;
+		s64 ms = 0;
+		if (tv.tv_secs >= NVME_CLOCK_SET_AFTER)
+			ms = ((s64)tv.tv_secs + AMIGA_TO_UNIX_EPOCH_SEC) * 1000LL
+			   + (s64)tv.tv_micro / 1000LL;
 		DeleteIORequest((struct IORequest *)tr);
 		DeleteMsgPort(port);
 		return ms;
@@ -61,4 +66,22 @@ s64 nvme_unix_time_ms(struct ExecBase *SysBase)
 	DeleteIORequest((struct IORequest *)tr);
 	DeleteMsgPort(port);
 	return 0;
+}
+
+/*
+ * nvme_clock_is_set - whether the Amiga clock holds a real date yet.
+ *
+ * Until the clock is loaded at boot, the system time counts from
+ * 1 January 1978; any time before NVME_CLOCK_SET_AFTER counts as not set.
+ * For the unit task's periodic check (nvme_timestamp_tick), which has
+ * timer.device open already.
+ *
+ * @TimerBase: an open timer.device
+ * Returns: TRUE once the system time is past NVME_CLOCK_SET_AFTER
+ */
+BOOL nvme_clock_is_set(struct Device *TimerBase)
+{
+	struct timeval now;
+	GetSysTime(&now);
+	return now.tv_secs >= NVME_CLOCK_SET_AFTER;
 }

@@ -253,6 +253,15 @@ enum nvme_reset_phase
 	NVME_RESET_SHUTDOWN, /* AdminWorker asked to shut the controller down */
 };
 
+/* AdminWorker's jobs: bit numbers in ctrl->admin_work (nvme_admin_queue). */
+enum nvme_admin_work : u8
+{
+	NVME_ADMIN_SCAN,      /* rescan the namespaces (nvme_scan_namespaces) */
+	NVME_ADMIN_FW_ACT,    /* finish a firmware activation (nvme_fw_act_work) */
+	NVME_ADMIN_SHUTDOWN,  /* shut down for Ctrl-Amiga-Amiga (nvme_ctrl_reset_shutdown) */
+	NVME_ADMIN_TIMESTAMP, /* set the drive's clock (nvme_configure_timestamp) */
+};
+
 enum nvme_ctrl_flags
 {
 	NVME_CTRL_ADMIN_Q_STOPPED = 0,
@@ -308,9 +317,7 @@ struct NVMeController
 	                             * unit task before io_pending is drained. */
 
 	struct Task *admin_task; /* AdminWorker handling blocking admin operations. */
-	BYTE scan_signal; /* Signal bit requesting namespace rescan work. */
-	BYTE fw_act_signal; /* Signal bit requesting firmware-activation follow-up. */
-	BYTE shutdown_signal; /* Signal bit: AdminWorker shuts down for Ctrl-Amiga-Amiga. */
+	BYTE work_signal; /* Signal bit that wakes AdminWorker for admin_work or adminPort. */
 	struct MsgPort *adminPort; /* Passthrough and admin-only request port. */
 
 	/* Ctrl-Amiga-Amiga drain (nvme_reset_warn_tick, unit task only). */
@@ -319,6 +326,10 @@ struct NVMeController
 	u16 reset_idle_ticks; /* consecutive ticks with no I/O */
 	u32 reset_activity; /* io_activity at the previous tick */
 	u32 io_activity; /* bumped for every request the unit task takes from msgPort */
+
+	/* Drive clock waiting for the Amiga's (nvme_configure_timestamp, nvme_timestamp_tick). */
+	BOOL timestamp_pending; /* the drive's clock still has to be set */
+	u16 timestamp_ticks; /* unit-task ticks since the Amiga clock was last looked at */
 
 	/* Shared allocation state. */
 	struct dma_mem_ctx dma_ctx; /* Emu68 (DMA-reachable) RAM regions; backs dmaPool */
@@ -539,5 +550,31 @@ int nvme_init_identify(struct NVMeController *ctrl);
  * (write-zeroes max, DSM ranges) from Identify Controller (CNS=0x06).
  */
 int nvme_init_non_mdts_limits(struct NVMeController *ctrl);
+
+/* ------------------------------------------------------------------ */
+/* admin_task.c — asking AdminWorker for work, from any task           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * nvme_admin_queue - ask AdminWorker to do @work.
+ *
+ * Asked again before it starts, it is still done once. Asked while it runs,
+ * it is done again afterwards. Before AdminWorker runs or after it has
+ * stopped, the request only stays recorded.
+ *
+ * @ctrl: the controller
+ * @work: the job
+ */
+void nvme_admin_queue(struct NVMeController *ctrl, enum nvme_admin_work work);
+
+/*
+ * nvme_admin_wake - have AdminWorker look at its work and adminPort again.
+ *
+ * For a port that was quiesced (nvme_unquiesce_admin_queue). Does nothing
+ * when AdminWorker is not running.
+ *
+ * @ctrl: the controller
+ */
+void nvme_admin_wake(struct NVMeController *ctrl);
 
 #endif /* NVME_CTRL_H */

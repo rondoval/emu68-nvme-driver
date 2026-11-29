@@ -3,8 +3,8 @@
  * nvme_scan.c — namespace discovery, validation, and removal.
  *
  * Runs from nvme_scan_namespaces(), invoked at probe time from the foreign
- * init task and on AEN-driven rescans from AdminWorker (admin_task.c picks
- * up ctrl->scan_signal and calls nvme_scan_namespaces).  scan_lock
+ * init task and on AEN-driven rescans from AdminWorker (NVME_ADMIN_SCAN, see
+ * nvme_admin_queue in admin_task.c).  scan_lock
  * serialises both paths so we never have two scans walking ctrl->namespaces
  * concurrently.
  */
@@ -453,10 +453,10 @@ static void nvme_clear_changed_ns_log(struct NVMeController *ctrl)
  *
  * Refreshes non-MDTS limits, clears the changed-NS AEN log if set, then
  * walks the namespace list (Identify Active-NS-List if supported, otherwise
- * sequential 1..NN).  Requeues itself via nvme_queue_scan() if another
+ * sequential 1..NN).  Asks for itself again (NVME_ADMIN_SCAN) if another
  * namespace-changed AEN arrived while the scan was in progress.
  *
- * Triggered by nvme_queue_scan() from AEN handling and post-reset.  MUST
+ * Asked for with nvme_admin_queue() from AEN handling and post-reset.  MUST
  * run on AdminWorker (or the foreign init task at probe time) and NEVER on
  * ctrl->unit_task — the helpers below issue nvme_submit_sync_cmd, which
  * would self-deadlock on the unit task.
@@ -497,7 +497,7 @@ void nvme_scan_namespaces(struct NVMeController *ctrl)
 
 	/* Requeue if we missed an AEN during the scan */
 	if (test_bit(NVME_AER_NOTICE_NS_CHANGED, &ctrl->events))
-		nvme_queue_scan(ctrl);
+		nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
 
 out:
 	ReleaseSemaphore(&ctrl->scan_lock);

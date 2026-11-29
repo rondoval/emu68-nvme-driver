@@ -5,11 +5,10 @@
 struct NVMeController;
 
 /*
- * nvme_scan_namespaces - workqueue handler that (re)scans the controller's
- * namespaces.  Triggered by nvme_queue_scan() from AEN handling,
- * post-reset, and subsystem attach.
+ * nvme_scan_namespaces - AdminWorker's job that (re)scans the controller's
+ * namespaces.  Asked for with nvme_admin_queue(ctrl, NVME_ADMIN_SCAN) from
+ * AEN handling, post-reset, and passthrough commands that change namespaces.
  */
-void nvme_queue_scan(struct NVMeController *ctrl);
 void nvme_scan_namespaces(struct NVMeController *ctrl);
 
 /*

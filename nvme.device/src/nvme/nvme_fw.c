@@ -3,10 +3,9 @@
  * nvme_fw.c — firmware activation work.
  *
  * Triggered by a Firmware Activation Starting AEN that nvme_handle_aen_notice()
- * routes to nvme_queue_fw_act_work().  The admin task wakes
- * nvme_fw_act_work() which polls CSTS.PP, transitions back to LIVE,
- * unquiesces I/O, and reads the FW Slot Information log to update the
- * cached firmware revision and clear the AEN.
+ * turns into AdminWorker's NVME_ADMIN_FW_ACT job: nvme_fw_act_work() polls
+ * CSTS.PP, transitions back to LIVE, unquiesces I/O, and reads the FW Slot
+ * Information log to update the cached firmware revision and clear the AEN.
  */
 #include <timing.h> /* get_time, delay_ms, time_deadline_passed */
 
@@ -120,9 +119,8 @@ static void nvme_get_fw_slot_info(struct NVMeController *ctrl)
 /*
  * nvme_fw_act_work - complete a firmware activation
  *
- * Runs in the admin task (AdminWorker) after a Firmware Activation Starting AEN
- * sets fw_act_signal; the task's Wait loop calls this directly with the ctrl in
- * scope.  Quiesces I/O, then polls CSTS.PP until the controller finishes
+ * Runs in the admin task (AdminWorker) as its NVME_ADMIN_FW_ACT job, asked
+ * for by a Firmware Activation Starting AEN.  Quiesces I/O, then polls CSTS.PP until the controller finishes
  * activating the new firmware or the MTFA timeout expires (which triggers a
  * controller reset).  Once activation completes, transitions the controller
  * back to LIVE, unquiesces I/O queues, reads the FW slot log to refresh the
