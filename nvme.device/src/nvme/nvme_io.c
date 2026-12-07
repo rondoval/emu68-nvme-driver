@@ -149,7 +149,10 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
 
         list[list_pos++] = le64(entry_addr);
 
-        if (list_pos == NVME_PRP_ENTRIES_PER_PAGE - 1 && (page_idx + 1) < nr_data_pages)
+        /* Chain to another PRP list page only when MORE than one data page
+         * remains; if only one data page remains, NVMe spec §4.3 requires
+         * placing it directly in the last slot of this list page. */
+        if (list_pos == NVME_PRP_ENTRIES_PER_PAGE - 1 && (page_idx + 2) < nr_data_pages)
             list = NULL;
         else if (list_pos == NVME_PRP_ENTRIES_PER_PAGE)
             break;
