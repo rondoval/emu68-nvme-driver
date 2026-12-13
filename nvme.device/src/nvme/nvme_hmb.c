@@ -221,6 +221,17 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
         return -1;
     }
 
+    /* Clean+invalidate every HMB chunk before handing ownership to the
+     * controller: any dirty CPU cache lines left behind in these pages
+     * (from prior allocations or pool metadata) would otherwise evict
+     * later and overwrite the drive's FTL tables in DRAM. */
+    for (u32 i = 0; i < chunks_allocated; i++)
+    {
+        APTR buf = (APTR)(ULONG)le64(descs[i].addr);
+        ULONG len = (ULONG)le32(descs[i].size) * (ULONG)NVME_CTRL_PAGE_SIZE;
+        nvme_cache_flush(buf, len, FALSE);
+    }
+
     /* Device DMA-reads the descriptor table; clean dirty cache lines
      * before announcing it via Set Features. */
     nvme_cache_flush(descs, descs_size, TRUE);
