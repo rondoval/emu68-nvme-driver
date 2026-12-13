@@ -261,6 +261,7 @@ enum nvme_admin_work : u8
 	NVME_ADMIN_FW_ACT,    /* finish a firmware activation (nvme_fw_act_work) */
 	NVME_ADMIN_SHUTDOWN,  /* shut down for Ctrl-Amiga-Amiga (nvme_ctrl_reset_shutdown) */
 	NVME_ADMIN_TIMESTAMP, /* set the drive's clock (nvme_configure_timestamp) */
+	NVME_ADMIN_HOST_MEM,  /* hand the HMB back after a reset (nvme_restore_host_mem) */
 };
 
 enum nvme_ctrl_flags

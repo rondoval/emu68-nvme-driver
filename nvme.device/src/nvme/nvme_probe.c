@@ -990,6 +990,12 @@ void nvme_reset_finish(struct NVMeController *ctrl, BOOL ok)
      * a sync nvme_scan_namespaces here would deadlock on its own admin
      * completions. */
     nvme_start_ctrl(ctrl);
+
+    /* The reset also ended the drive's use of its Host Memory Buffer
+     * (NVMe Base 2.1 §8.2.3).  Handing it back is a Set Features, which
+     * this task must not wait for either. */
+    if (ctrl->hmb_descs)
+        nvme_admin_queue(ctrl, NVME_ADMIN_HOST_MEM);
     nvme_admin_queue(ctrl, NVME_ADMIN_SCAN);
 
     /* The reset zeroed the drive's clock.  Setting it waits for the Set

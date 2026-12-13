@@ -13,6 +13,11 @@ Changes since v1.9.
   Contributed by mariuszk911.
 - **Drives that take 16 MiB or more in one command no longer fail large transfers** with a read
   or write error. The driver now sends at most 8 MiB per command.
+- **Drives that keep their mapping tables in Amiga memory (Host Memory Buffer) can no longer
+  have them overwritten by stale data from the CPU cache,** which could corrupt data.
+  Contributed by mariuszk911.
+- **A drive the driver recovers from an error gets its Host Memory Buffer back.** It used to run
+  slower until the next start.
 
 ---
 

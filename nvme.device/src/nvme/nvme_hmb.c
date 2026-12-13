@@ -20,9 +20,13 @@
  * DMAing FTL pages in/out of the buffer.
  *
  * On the Amiga side every chunk is allocated from the controller's
- * memory pool via dma_alloc() (page-aligned).  The chunk pointers
- * live in descs[i].addr — the teardown path reads them back from
- * there to dma_free() each chunk.  No separate back-pointer array.
+ * memory pool via dma_alloc() (page-aligned) and cleaned+invalidated
+ * before the controller gets it.  The chunk pointers live in
+ * descs[i].addr — the teardown path reads them back from there to
+ * dma_free() each chunk.  No separate back-pointer array.
+ *
+ * A Controller Level Reset ends the controller's use of the buffer
+ * (NVMe Base 2.1 §8.2.3); nvme_restore_host_mem() hands it back.
  */
 
 #ifdef __INTELLISENSE__
@@ -54,11 +58,12 @@ static void hmb_chunks_free(struct NVMeController *ctrl);
  * the controller.
  *
  * The Set Features helper in core.c only exposes DW11; HMB needs
- * DW11..DW15, so we hand-build the SQE here.  Called once with
- * NVME_HOST_MEM_ENABLE to turn HMB on after allocation, and once
- * with bits=0 to disable HMB before teardown — disabling first is
- * mandatory because the controller may still be DMA-ing to the
- * buffer.
+ * DW11..DW15, so we hand-build the SQE here.  Called with
+ * NVME_HOST_MEM_ENABLE to turn HMB on after allocation, with
+ * NVME_HOST_MEM_ENABLE | NVME_HOST_MEM_RETURN to hand the same buffer
+ * back after a controller reset, and with bits=0 to disable HMB before
+ * teardown — disabling first is mandatory because the controller may
+ * still be DMA-ing to the buffer.
  */
 static int nvme_set_host_mem(struct NVMeController *ctrl, u32 bits)
 {
@@ -114,7 +119,8 @@ static int nvme_set_host_mem(struct NVMeController *ctrl, u32 bits)
  *      fallback chunk size drops below the floor.
  *
  * After both phases:
- *   - total_allocated >= min  → success
+ *   - total_allocated >= min  → clean+invalidate the chunks, clean the
+ *                               descriptor table, success
  *   - total_allocated <  min  → release everything and fail
  *
  * @min      lower bound from Identify (HMMIN * page size); HMB can't be
@@ -221,19 +227,20 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
         return -1;
     }
 
-    /* Clean+invalidate every HMB chunk before handing ownership to the
-     * controller: any dirty CPU cache lines left behind in these pages
-     * (from prior allocations or pool metadata) would otherwise evict
-     * later and overwrite the drive's FTL tables in DRAM. */
+    /* The controller reads and writes the chunks; the CPU never touches
+     * them again.  A dirty line the CPU left there (Exec's MemChunk headers,
+     * an earlier owner's data) would be written back later, over what the
+     * controller keeps in the buffer, so clean+invalidate every chunk.  The
+     * chunks own whole lines: page-aligned, sizes in pages. */
     for (u32 i = 0; i < chunks_allocated; i++)
     {
-        APTR buf = (APTR)(ULONG)le64(descs[i].addr);
-        ULONG len = (ULONG)le32(descs[i].size) * (ULONG)NVME_CTRL_PAGE_SIZE;
-        nvme_cache_flush(buf, len, FALSE);
+        APTR chunk = (APTR)(ULONG)le64(descs[i].addr);
+        ULONG length = (ULONG)le32(descs[i].size) * (ULONG)NVME_CTRL_PAGE_SIZE;
+        nvme_cache_flush_batch(chunk, length, FALSE);
     }
 
-    /* Device DMA-reads the descriptor table; clean dirty cache lines
-     * before announcing it via Set Features. */
+    /* Device DMA-reads the descriptor table: clean it before announcing it
+     * via Set Features.  The last op of the batch: its barrier closes it. */
     nvme_cache_flush(descs, descs_size, TRUE);
 
     KprintfT("[nvme] %s: allocated %lu KiB in %lu chunks (target %lu KiB, min %lu KiB)\n",
@@ -340,6 +347,24 @@ void nvme_free_host_mem(struct NVMeController *ctrl)
 
     (void)nvme_set_host_mem(ctrl, 0); /* clear NVME_HOST_MEM_ENABLE */
     hmb_chunks_free(ctrl);
+}
+
+/**
+ * nvme_restore_host_mem() - Hand a reset controller its Host Memory Buffer back.
+ * @ctrl: controller that has just come back from a Controller Level Reset
+ *
+ * The reset ended the controller's use of the buffer (NVMe Base 2.1 §8.2.3).
+ * Nothing on the host side touched the chunks or the descriptor table since, so
+ * they go back unchanged, with Memory Return set.  A refusal leaves the buffer
+ * allocated for the next reset to retry; the controller works without it.  Runs
+ * on AdminWorker: Set Features waits for its completion.
+ */
+void nvme_restore_host_mem(struct NVMeController *ctrl)
+{
+    if (!ctrl || !ctrl->hmb_descs)
+        return;
+
+    (void)nvme_set_host_mem(ctrl, NVME_HOST_MEM_ENABLE | NVME_HOST_MEM_RETURN);
 }
 
 /*
