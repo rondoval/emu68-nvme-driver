@@ -38,9 +38,9 @@
 /*
  * nvme_setup_queue - allocate ring memory + inflight table for one queue.
  *
- * SQ and CQ rings are page-aligned (NVMe spec §4.1.4 requires the
- * controller-visible base addresses to be 4 KiB aligned) and come from
- * the controller's pool via dma_zalloc.  The inflight table is plain
+ * SQ and CQ rings are page-aligned (NVMe Base 2.1 §3.1.4 ASQ/ACQ and
+ * §5.2.1-5.2.2 PRP1 require memory-page-aligned bases, 4 KiB with CC.MPS 0)
+ * and come from the controller's pool via dma_zalloc.  The inflight table is plain
  * pool memory (no alignment requirement).
  *
  * Computes doorbell offsets from @qid and the controller's db_stride

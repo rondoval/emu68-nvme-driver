@@ -13,7 +13,7 @@
  *     freeze (if CSE), submit_sync, unfreeze, ReplyMsg.
  *   - The jobs in enum nvme_admin_work, asked for with nvme_admin_queue():
  *     namespace rescan, firmware activation polling, the Ctrl-Amiga-Amiga
- *     shutdown and the drive's clock.
+ *     shutdown, the drive's clock and its Host Memory Buffer after a reset.
  *
  * A job is a bit in ctrl->admin_work plus one shared work signal, not a
  * message: it carries nothing and needs no reply, and a job asked for twice
@@ -40,6 +40,7 @@
 #include "nvme/nvme_ctrl.h"     /* struct NVMeController, NVME_CTRL_* flags */
 #include "nvme/nvme_admin.h"    /* nvme_configure_timestamp */
 #include "nvme/nvme_fw.h"       /* nvme_fw_act_work */
+#include "nvme/nvme_hmb.h"      /* nvme_restore_host_mem */
 #include "nvme/nvme_passthru.h" /* nvme_passthru_process */
 #include "nvme/nvme_probe.h"    /* nvme_ctrl_reset_shutdown */
 #include "nvme/nvme_scan.h"     /* nvme_scan_namespaces */
@@ -85,14 +86,22 @@ static void admin_passthru_drain(struct NVMeController *ctrl)
  * admin_dispatch - do what one wakeup of AdminWorker found.
  *
  * Each job asked for through nvme_admin_queue(), once however often it was
- * asked: a namespace scan; the end of a firmware activation; the
- * Ctrl-Amiga-Amiga shutdown, which the unit task asks for once the
- * filesystems' last I/O is done (nvme_reset_warn_tick); the drive's clock,
- * which it asks for once the Amiga clock is set (nvme_timestamp_tick).
- * Passthrough requests are served on every wakeup, before the shutdown.
+ * asked: the Host Memory Buffer, which a controller reset asks to have handed
+ * back (nvme_reset_finish), first, ahead of the rescan; a
+ * namespace scan; the end of a firmware activation; the Ctrl-Amiga-Amiga
+ * shutdown, which the unit task asks for once the filesystems' last I/O is
+ * done (nvme_reset_warn_tick); the drive's clock, which it asks for once the
+ * Amiga clock is set (nvme_timestamp_tick).  Passthrough requests are served
+ * on every wakeup, before the shutdown.
  */
 static void admin_dispatch(struct NVMeController *ctrl)
 {
+    /* Not while another reset rebuilds the queues: its nvme_reset_finish
+     * asks again. */
+    if (test_and_clear_bit(NVME_ADMIN_HOST_MEM, &ctrl->admin_work) &&
+        nvme_ctrl_state(ctrl) == NVME_CTRL_LIVE)
+        nvme_restore_host_mem(ctrl);
+
     if (test_and_clear_bit(NVME_ADMIN_SCAN, &ctrl->admin_work))
         nvme_scan_namespaces(ctrl);
 

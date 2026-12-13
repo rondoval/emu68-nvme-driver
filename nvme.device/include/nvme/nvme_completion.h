@@ -130,12 +130,13 @@ struct nvme_request
     u32 abort_us;
 
     /* PRP list pages.
-     *   prp_pages[0..n-1] hold AllocMem'd page bases used to back PRP
-     *   entries for multi-page transfers.  nvme_cleanup_cmd FreeMems
-     *   each on completion.  prp_page_count == 0 for transfers that
-     *   fit in PRP1+PRP2 alone. */
-    APTR prp_pages[8]; /* up to 8 chained list pages */
-    u8 prp_page_count;
+     *   prp_pages[0..n-1] hold the PRP list pages of a multi-page
+     *   transfer, from the PRP slabs (NVME_REQ_PRP_SLAB), or a caller's
+     *   dma_alloc'd page such as nvme_setup_dsm's range list.
+     *   nvme_cleanup_cmd frees each on completion.  prp_page_count == 0
+     *   for transfers that fit in PRP1+PRP2 alone. */
+    APTR prp_pages[NVME_PRP_LIST_PAGES]; /* list pages, chained in this order */
+    u8 prp_page_count;                   /* prp_pages[] entries in use */
 
     /* Synchronous admin completion — unused for data I/O (set both to 0) */
     struct Task *waiter; /* Signal() this task on completion     */

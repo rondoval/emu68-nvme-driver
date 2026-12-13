@@ -187,8 +187,8 @@ These apply to RDB partitions, where you set them in HDToolBox; the MBR/GPT reci
 suitable values.
 
 - **MaxTransfer** — use `0x00FFFFFF` or larger. `nvme.device` imposes no transfer-size limit on its
-  callers: a request bigger than the controller accepts in one command (its MDTS, or 8 MiB when
-  the controller reports none) is split inside the driver. The `0x1FE00` value often recommended
+  callers: a request bigger than one command carries (the controller's MDTS, at most 8 MiB) is
+  split inside the driver. The `0x1FE00` value often recommended
   for IDE drives is not needed here and is expensive — it makes the filesystem chop every transfer
   into pieces of about 128 KB.
 - **Mask** — no restriction is needed for correctness; `0x7FFFFFFE` is fine. PCIe DMA cannot reach

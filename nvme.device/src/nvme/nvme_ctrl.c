@@ -149,27 +149,21 @@ static inline u32 nvme_mps_to_sectors(struct NVMeController *ctrl, u32 units)
 	return val;
 }
 
-/*
- * nvme_set_limits - record per-controller transfer ceiling.
+/**
+ * nvme_set_limits() - Set the largest transfer of one read or write command.
+ * @ctrl: controller whose max_transfer_bytes to set
+ * @max_hw_sectors: MDTS in 512-byte sectors; UINT_MAX when MDTS is 0 (no limit)
  *
- * Three inputs combine:
- *   1. Identify Controller MDTS field (passed in as @max_hw_sectors,
- *      in 512B units; UINT_MAX when id->mdts == 0).
- *   2. NVME_AMIGA_DEFAULT_MAX_BYTES — fallback for MDTS-unreported
- *      devices, matching Linux's spirit (Linux uses NVME_MAX_BYTES =
- *      8 MiB in pci.c).
+ * Takes the smaller of MDTS and NVME_MAX_TRANSFER_BYTES, which a request's
+ * PRP list pages are sized for.
  */
-#define NVME_AMIGA_DEFAULT_MAX_BYTES (8UL * 1024UL * 1024UL)
-
 static void nvme_set_limits(struct NVMeController *ctrl, u32 max_hw_sectors)
 {
-	u32 bytes;
-	if (max_hw_sectors == 0 || max_hw_sectors == UINT_MAX)
-		bytes = NVME_AMIGA_DEFAULT_MAX_BYTES;
-	else
-		bytes = max_hw_sectors << 9;
+	const u32 host_max_sectors = NVME_MAX_TRANSFER_BYTES >> SECTOR_SHIFT;
+	const u32 sectors = (max_hw_sectors < host_max_sectors) ? max_hw_sectors
+								: host_max_sectors;
 
-	ctrl->max_transfer_bytes = bytes;
+	ctrl->max_transfer_bytes = sectors << SECTOR_SHIFT;
 
 	Kprintf("[nvme] %s: max_hw_sectors=%lu max_transfer_bytes=%lu\n",
 		__func__, (ULONG)max_hw_sectors,
@@ -327,7 +321,7 @@ static int nvme_init_effects(struct NVMeController *ctrl, struct nvme_id_ctrl *i
  * is freed when nvme_init_identify returns, so we copy out before that
  * happens.
  *
- * Strings are space-padded fixed-width per NVMe spec §5.15.2;
+ * Strings are space-padded fixed-width (NVMe Base 2.1 §1.4.2);
  * nvme_scsi_identity_update() cuts them to the INQUIRY fields.
  */
 static void nvme_cache_id_strings(struct NVMeController *ctrl,

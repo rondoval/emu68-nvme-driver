@@ -17,7 +17,7 @@
 
 #define USEC_PER_SEC 1000000UL
 
-/* The three wrappers below are macros, not inline functions, for the same
+/* The wrappers below are macros, not inline functions, for the same
  * reason cache_pre_dma/cache_post_dma are in the LVO flavour: the exec call
  * must expand in the caller, where EXEC_BASE_NAME may be a local SysBase.
  *
@@ -28,6 +28,13 @@
  * so it is clean+invalidated. */
 #define nvme_cache_flush(addr, len, to_device) \
 	cache_pre_dma((APTR)(addr), (len), (to_device) ? DMA_ReadFromRAM : 0)
+
+/* nvme_cache_flush within a batch (DMAF_NoSync, cache_ops.h pattern 1): the
+ * batch ends with a plain nvme_cache_flush, whose barrier closes it.  For
+ * init-time buffers handed to the device together, such as the Host Memory
+ * Buffer chunks and their descriptor list. */
+#define nvme_cache_flush_batch(addr, len, to_device) \
+	cache_pre_dma((APTR)(addr), (len), ((to_device) ? DMA_ReadFromRAM : 0) | DMAF_NoSync)
 
 /* NoSync variant: defers the batch's closing barrier.  In this driver that
  * closer is ALWAYS the emu68_barrier() in nvme_sq_commit, right before the
@@ -40,7 +47,8 @@
  * this wrapper's only read-direction callers are the IO data-path pre-arms
  * (nvme_setup_rw and the multi-chunk precache): read destinations the device
  * fully overwrites, whole-line by the nvme_needs_bounce gate.  Init, admin
- * and any bidirectional buffer must keep using nvme_cache_flush. */
+ * and any bidirectional buffer must keep using nvme_cache_flush (or
+ * nvme_cache_flush_batch). */
 #define nvme_cache_flush_ns(addr, len, to_device) \
 	cache_pre_dma((APTR)(addr), (len), \
 	              ((to_device) ? DMA_ReadFromRAM : DMA_WriteToRAM) | DMAF_NoSync)
