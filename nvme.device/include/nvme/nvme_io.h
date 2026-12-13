@@ -117,8 +117,8 @@ void nvme_cleanup_cmd(struct nvme_request *req);
  * Fast RAM — only Emu68 Pi-DRAM is reachable; see dma_addr_reachable()).
  *
  * A read (device writes RAM) also needs a cache-line aligned start, stricter
- * than the NVMe spec §4.1.2 PRP1 Dword rule on purpose: a buffer whose start
- * isn't 64-byte aligned shares its first/last cache line with neighbouring
+ * than the PRP1 dword rule (NVMe Base 2.1 §4.3.1) on purpose: a buffer whose
+ * start isn't 64-byte aligned shares its first/last cache line with neighbouring
  * data, and the invalidates around the DMA would drop a concurrent write to
  * that neighbour.  Block lengths are always a sector multiple (≥512 ⇒
  * 64-multiple), so a 64-aligned start makes the maintained range whole cache

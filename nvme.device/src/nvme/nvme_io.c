@@ -37,31 +37,40 @@
 
 #define NVME_PRP_ENTRIES_PER_PAGE (NVME_CTRL_PAGE_SIZE / sizeof(u64)) /* 512 */
 
+/* PRP list entries a request's NVME_PRP_LIST_PAGES list pages hold: every page
+ * but the last gives its last entry to the pointer to the next page. */
+#define NVME_PRP_LIST_CAPACITY ((NVME_PRP_LIST_PAGES - 1u) * (NVME_PRP_ENTRIES_PER_PAGE - 1u) + \
+                                NVME_PRP_ENTRIES_PER_PAGE)
+
+/* A transfer of n bytes touches at most ceil(n / page) + 1 pages (one more when it
+ * does not start on a page boundary); PRP1 takes the first, the list the rest. */
+_Static_assert((NVME_MAX_TRANSFER_BYTES + NVME_CTRL_PAGE_SIZE - 1u) / NVME_CTRL_PAGE_SIZE <=
+                   NVME_PRP_LIST_CAPACITY,
+               "NVME_MAX_TRANSFER_BYTES needs more PRP list pages than a request holds");
+
 /* ---------------------------------------------------------------- *
  *  Section 1: PRP & SQE helpers                                    *
  * ---------------------------------------------------------------- */
 
-/*
- * build_prps - lay PRP1 / PRP2 / chained PRP list for a contiguous buffer.
+/**
+ * build_prps() - Describe a contiguous buffer in PRP1, PRP2 and PRP list pages.
+ * @req: request whose SQE gets the data pointer; list pages go on req->prp_pages[]
+ * @buffer: first byte of the data, dword aligned; bus address = CPU address on Emu68
+ * @bytes: transfer length, at most NVME_MAX_TRANSFER_BYTES
  *
- * NVMe spec §4.1.2:
- *   - PRP1 holds the address of the first page region (page-aligned
- *     or not; partial-page offset allowed).
- *   - If the transfer ends inside that first page, PRP2 is ignored.
- *   - If the transfer needs exactly two pages, PRP2 holds the second
- *     page's base.
- *   - For three or more pages, PRP2 points to a PRP list page — an
- *     array of 512 u64 PRP entries.  The last entry of a non-final
- *     list page chains to the next list page; the last entry of the
- *     final list page holds the last data PRP.
+ * NVMe Base 2.1 §4.1.1 and §4.3.1: PRP1 points at the first byte, at any dword
+ * offset in its page.  A transfer that ends in that page leaves PRP2 at 0, one
+ * that needs one more page puts that page in PRP2, and a longer one points PRP2
+ * at a PRP list of page addresses packed from entry 0.  The controller counts the
+ * entries from the command's length: the last entry of a list page points at the
+ * next list page only while two or more entries are left, so with exactly one
+ * left that entry holds data.
  *
- * Supports chains of up to 8 list pages, i.e. up to roughly
- * (1 + 1 + 8*511) pages * 4 KiB ≈ 16 MiB per transfer.
- * The list pages are AllocMem'd and stashed on req->prp_pages[];
- * nvme_cleanup_cmd FreeMems them on completion.
+ * Lists of up to NVME_SMALL_POOL_ENTRIES entries come from prp_small_slab, longer
+ * ones from prp_large_slab; nvme_cleanup_cmd() frees them.
  *
- * On emu68 PiStorm the bus address == CPU address, so we use the
- * buffer pointer directly with no translation.
+ * Return: 0, or -1 when a list page cannot be allocated or more than
+ * NVME_PRP_LIST_PAGES are needed.
  */
 static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
 {
@@ -103,23 +112,19 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
     u64 *list = NULL;
     u32 list_pos = 0;
 
-    /* Need at least one PRP list page.  Each PRP-list page MUST be
-     * page-aligned per NVMe spec §4.1.2 (entries describe full pages,
-     * page-offset of every list entry must be 0).  AllocMem returns
-     * 4-byte aligned memory, so use dma_alloc with align=4 KiB to
-     * guarantee page alignment.  The pool comes from the owning
-     * controller (req->ac->dmaPool was set by the I/O dispatch
-     * caller in ProcessCommand). */
+    /* A chained list page must be page aligned (§4.3.1), and prp_large_slab's
+     * are.  A small list is never chained and is aligned to its own size, so its
+     * entries never cross into the next page. */
     for (u32 page_idx = 0; page_idx < nr_data_pages; page_idx++)
     {
         const u64 entry_addr = buf_addr + first + (u64)page_idx * NVME_CTRL_PAGE_SIZE;
 
         if (list == NULL)
         {
-            if (req->prp_page_count >= (u8)(sizeof(req->prp_pages) / sizeof(req->prp_pages[0])))
+            if (req->prp_page_count >= NVME_PRP_LIST_PAGES)
             {
                 Kprintf("[nvme] %s: transfer needs more than %lu PRP list pages\n",
-                        __func__, (ULONG)(sizeof(req->prp_pages) / sizeof(req->prp_pages[0])));
+                        __func__, (ULONG)NVME_PRP_LIST_PAGES);
                 goto free_lists;
             }
             list = slab_alloc(prp_slab);
@@ -149,13 +154,10 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
 
         list[list_pos++] = le64(entry_addr);
 
-        /* Chain to another PRP list page only when MORE than one data page
-         * remains; if only one data page remains, NVMe spec §4.3 requires
-         * placing it directly in the last slot of this list page. */
+        /* Chain only while two or more entries are left after this one; a single
+         * one goes in the page's last entry itself (§4.3.1). */
         if (list_pos == NVME_PRP_ENTRIES_PER_PAGE - 1 && (page_idx + 2) < nr_data_pages)
             list = NULL;
-        else if (list_pos == NVME_PRP_ENTRIES_PER_PAGE)
-            break;
     }
     /* Final (possibly only) list page: nothing chains off it, so
      * flush here.  Flush exactly list_bytes — a small page is only 256 B. */

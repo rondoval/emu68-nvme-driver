@@ -132,7 +132,7 @@ static void nvme_get_fw_slot_info(struct NVMeController *ctrl)
  */
 void nvme_fw_act_work(struct NVMeController *ctrl)
 {
-	/* MTFA is reported in 100 ms units (NVMe spec §5.15.2); the
+	/* MTFA is reported in 100 ms units (NVMe Base 2.1 §5.1.13.2.1); the
 	 * fallback NVME_ADMIN_TIMEOUT is already in ms. */
 	const u32 fw_act_deadline_us = ctrl->mtfa
 									   ? get_time() + (u32)ctrl->mtfa * 100U * 1000U

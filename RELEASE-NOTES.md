@@ -1,3 +1,27 @@
+# Release notes — nvme.device 1.10
+
+Changes since v1.9.
+
+---
+
+## Bug fixes
+
+- **Large reads and writes no longer damage their last few kilobytes.** On a drive that takes
+  2 MiB or more in one command, a partition with MaxTransfer above about 2 MiB (the README
+  recommends `0x00FFFFFF`) read stale data into, or wrote wrong data over, up to the last 4 KiB
+  of some transfers. All earlier versions are affected: files written that way may be damaged.
+  Contributed by mariuszk911.
+- **Drives that take 16 MiB or more in one command no longer fail large transfers** with a read
+  or write error. The driver now sends at most 8 MiB per command.
+
+---
+
+## Build & tooling
+
+- The `mounter` submodule moves to v2.1.
+
+---
+
 # Release notes — nvme.device 1.9
 
 Changes since v1.7.

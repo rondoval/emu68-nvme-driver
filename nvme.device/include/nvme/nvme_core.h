@@ -50,4 +50,7 @@ typedef u32 size_t;
 #define NVME_SMALL_POOL_SIZE	256u
 #define NVME_SMALL_POOL_ENTRIES	(NVME_SMALL_POOL_SIZE / 8u)
 
+/* PRP list pages one request can chain (struct nvme_request's prp_pages[]). */
+#define NVME_PRP_LIST_PAGES	8u
+
 #endif /* NVME_CORE_H */

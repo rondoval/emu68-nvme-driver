@@ -108,7 +108,7 @@ static void nvme_init_request(struct nvme_request *req, struct nvme_command *cmd
  * In that case PRP1 covers the partial first page and PRP2 must point
  * at the next page's base address.
  *
- *   PRP1 = buffer  (any alignment, NVMe spec §4.1.2)
+ *   PRP1 = buffer  (any dword offset, NVMe Base 2.1 §4.3.1)
  *   first_page_bytes = NVME_CTRL_PAGE_SIZE - (buffer & PAGE_MASK)
  *   if buflen > first_page_bytes: PRP2 = next 4 KiB-aligned page
  *
@@ -335,7 +335,7 @@ static int nvme_submit_abort_sqe(struct NVMeController *ctrl, u16 sqid, u16 cid)
 
     memset(&cmd, 0, sizeof(cmd));
     cmd.abort.opcode = nvme_admin_abort_cmd;
-    /* cdw10: CID in high 16, SQID in low 16 — see NVMe spec §5.1. */
+    /* cdw10: CID in high 16, SQID in low 16 — see NVMe Base 2.1 §5.1.1. */
     cmd.abort.cid = le16(cid);
     cmd.abort.sqid = le16(sqid);
 

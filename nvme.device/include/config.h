@@ -7,16 +7,21 @@
 #define DEVICE_NAME "nvme.device"
 #endif
 
-#ifndef DEVICE_IDSTRING
-#define DEVICE_IDSTRING "NVMe PCIe Storage Driver"
-#endif
-
+/* The version comes from CMake (the component's one version, root CMakeLists.txt); an editor's parser gets placeholders. */
+#if !defined(DEVICE_VERSION) || !defined(DEVICE_REVISION) || !defined(DEVICE_IDSTRING)
+#ifdef __INTELLISENSE__
 #ifndef DEVICE_VERSION
-#define DEVICE_VERSION 1
+#define DEVICE_VERSION 0
 #endif
-
 #ifndef DEVICE_REVISION
 #define DEVICE_REVISION 0
+#endif
+#ifndef DEVICE_IDSTRING
+#define DEVICE_IDSTRING DEVICE_NAME
+#endif
+#else
+#error "DEVICE_VERSION, DEVICE_REVISION and DEVICE_IDSTRING are set by CMake"
+#endif
 #endif
 
 /* The virtual drives' device (mounter/vdrive/vdrive.h).  Its id string carries no
@@ -78,6 +83,12 @@
 /* Smallest queue the NVMe spec allows: CAP.MQES is at least 1h, two entries. */
 #define NVME_MIN_IO_QUEUE_SIZE  2
 
+/* Largest transfer of one read or write command (bytes); larger requests are
+ * split.  A drive with a smaller MDTS gets its MDTS, one with MDTS 0 (no limit)
+ * gets this.  A request's PRP list pages must describe it, which nvme_io.c
+ * checks at compile time. */
+#define NVME_MAX_TRANSFER_BYTES (8UL * 1024UL * 1024UL)
+
 /* Ctrl-Amiga-Amiga (deferred reset_guard path, nvme_reset_warn_tick): after the
  * warning the filesystems still flush through us; a controller shuts down once its
  * I/O has been idle this long, or this long after the warning at the latest. The
@@ -91,7 +102,7 @@
 #define NVME_INLINE_SHUTDOWN_S  5
 
 /* Maximum active namespaces per controller.
- * NVMe spec §5.15.4: Identify Active NSID List returns up to 1024 NSIDs. */
+ * NVMe Base 2.1 §5.1.13.2.2: an Active Namespace ID list holds 1024 NSIDs. */
 #define NVME_MAX_NS             1024
 
 /* Automount recipes for MBR/GPT/superfloppy filesystems (mounter submodule).

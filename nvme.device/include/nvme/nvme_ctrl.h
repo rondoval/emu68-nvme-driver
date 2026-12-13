@@ -424,11 +424,11 @@ struct NVMeController
 /*
  * Controller register accessors.
  *
- * NVMe spec §3.1 places the controller's registers in BAR0 (little-endian
- * on the wire; emu68-common's mmio_read32/mmio_write32 byte-swap to
- * native u32).  64-bit registers are accessed as two adjacent 32-bit
- * reads, low dword first — some controllers stall on a single 64-bit
- * transaction.
+ * The controller properties (NVMe Base 2.1 §3.1.4) are registers in BAR0
+ * over PCIe (little-endian on the wire; emu68-common's mmio_read32/
+ * mmio_write32 byte-swap to native u32).  64-bit registers are accessed
+ * as two adjacent 32-bit reads, low dword first — some controllers stall
+ * on a single 64-bit transaction.
  *
  * These replace the old struct nvme_ctrl_ops vtable indirection.  There
  * is only one transport (PiStorm BAR0 MMIO) and the operations never
