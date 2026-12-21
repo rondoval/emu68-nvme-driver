@@ -1,3 +1,24 @@
+# Release notes — nvme.device 1.11
+
+Changes since v1.10.
+
+---
+
+## Bug fixes
+
+- **A partition whose RDB entry has no usable geometry is no longer mounted.** Only a damaged or
+  hand-made RDB has one, and such an entry could start the partition on the drive's first
+  cylinder, over the RDB itself. The partition is skipped and the drive's other partitions mount
+  as before. No message says so: if a partition is missing, check it in HDToolBox.
+
+---
+
+## Build & tooling
+
+- The `mounter` submodule moves to v2.2.
+
+---
+
 # Release notes — nvme.device 1.10
 
 Changes since v1.9.
