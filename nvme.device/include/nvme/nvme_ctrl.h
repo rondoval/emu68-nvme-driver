@@ -305,12 +305,15 @@ struct NVMeController
 	volatile void *bar0; /* BAR0 MMIO base, or NULL while the controller is closed. */
 	struct Interrupt irq_isr; /* Exec interrupt server registered for this controller. */
 	BOOL msi_enabled; /* TRUE when MSI is active instead of legacy INTx. */
-	BOOL polled_mode; /* TRUE when IRQ attach unavailable (Pi 5 polled CQ mode). */
+	BOOL polled_mode; /* TRUE when no interrupt is attached: the unit task polls the CQs
+	                   * on its own timer, and a submitter that is not the unit task
+	                   * raises irq_signal to start that (nvme_sq_commit). */
 	u32 db_stride; /* Doorbell spacing in bytes, derived from CAP.DSTRD. */
 
 	/* Controller tasks, ports, and signal bits. */
 	struct Task *unit_task; /* UnitTask driving the data-path wait loop. */
-	BYTE irq_signal; /* Signal bit raised by the ISR to drain completions. */
+	BYTE irq_signal; /* Signal bit raised by the ISR to drain completions, or in
+	                  * polled mode by another task's submission. */
 	BYTE reset_signal; /* Signal bit requesting synchronous controller reset work. */
 	struct MsgPort *msgPort; /* Shared I/O request port for all block namespaces. */
 	struct MinList io_pending; /* I/O held for back-pressure when io_q is full; FIFO,
@@ -369,6 +372,9 @@ struct NVMeController
 	struct ScsiIdentity scsi_identity; /* INQUIRY's strings, from id_strings; rebuilt with them (nvme_scsi_identity_update()). */
 	struct nvme_effects_log *effects; /* Cached Command Effects Log, if allocated. */
 	u32 aen_result; /* Last AEN payload cached for follow-up handling. */
+	u16 aer_inflight; /* Async Event Requests outstanding on admin_q: they wait for an
+	                   * event and may never complete, so polled mode leaves them out
+	                   * of the work it polls for (nvme_poll_needed). */
 	unsigned long events; /* Pending async-event bits raised by AEN processing. */
 
 	/* Host Memory Buffer state. */

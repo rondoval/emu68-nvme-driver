@@ -211,6 +211,7 @@ static void aer_done(struct nvme_request *req)
 	struct NVMeController *ctrl = req->ac;
 	__le16 status = (__le16)((u16)req->status << 1);
 
+	ctrl->aer_inflight--;
 	nvme_complete_async_event(ctrl, status, &req->result);
 
 	slab_free(&ctrl->req_slab, req);
@@ -224,8 +225,11 @@ static void aer_done(struct nvme_request *req)
  * nvme_submit_aer - post one Async Event Request admin command.
  *
  * The AER sits in admin inflight[] indefinitely; the NVME_REQ_AER flag
- * tells watchdog_scan_queue to skip it.  Completion routes through
- * aer_done above.
+ * tells watchdog_scan_queue to skip it, and ctrl->aer_inflight lets polled
+ * mode leave it out of the work it polls for.  Completion, a reset's
+ * cancellation included, routes through aer_done above.  The count goes up
+ * before the submit, so an AER that completes at once never takes it below
+ * zero.
  */
 void nvme_submit_aer(struct NVMeController *ctrl)
 {
@@ -236,9 +240,13 @@ void nvme_submit_aer(struct NVMeController *ctrl)
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.common.opcode = nvme_admin_async_event;
 
+	ctrl->aer_inflight++;
 	int ret = nvme_submit_async_cmd(ctrl, &cmd, NULL, 0,
 									aer_done, NULL, NVME_REQ_AER);
 	if (ret)
+	{
+		ctrl->aer_inflight--; /* a failed submit runs no callback */
 		Kprintf("[nvme] %s: AER submit failed: %ld\n",
 				__func__, (LONG)ret);
+	}
 }

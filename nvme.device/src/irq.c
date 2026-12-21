@@ -92,9 +92,34 @@ static void nvme_setup_isr(struct NVMeController *ctrl)
     ctrl->irq_isr.is_Code = (APTR)nvme_int_isr;
 }
 
+/*
+ * nvme_int_poll_instead - run the controller without an interrupt.
+ *
+ * For when no interrupt can be attached (no gic400.library, or the root
+ * complex takes none of the allowed types) or the build forbids one
+ * (DEVICE_USE_IRQ).  The controller's interrupt stays masked at INTMS, which
+ * is allowed here because no MSI-X table is enabled, and the unit task finds
+ * completions by polling the completion queues on a timer of its own.
+ *
+ * @ctrl: the controller, its BAR0 mapped
+ */
+static void nvme_int_poll_instead(struct NVMeController *ctrl)
+{
+    ctrl->msi_enabled = FALSE;
+    ctrl->polled_mode = TRUE;
+    mmio_write32(NVME_INTM_ALL_VECTORS, (volatile u32 *)((ULONG)ctrl->bar0 + NVME_REG_INTMS));
+}
+
 static s32 nvme_pci_int_enable(struct NVMeController *ctrl)
 {
     struct Library *pcielibBase = ctrl->device->pcieBase;
+
+    if (!DEVICE_USE_IRQ)
+    {
+        Kprintf("[nvme] %s: interrupts off in this build; polling completions\n", __func__);
+        nvme_int_poll_instead(ctrl);
+        return ERR_NO_ERROR;
+    }
 
     /* Allowed interrupt types, from build config.  The broken-MSI quirk drops
      * plain MSI, so a quirked device falls back to MSI-X (preferred anyway) or
@@ -109,10 +134,9 @@ static s32 nvme_pci_int_enable(struct NVMeController *ctrl)
     LONG rc = pci_irq_attach(pcielibBase, ctrl->pci_dev, &ctrl->irq_isr, flags, &itype);
     if (rc != 0)
     {
-        Kprintf("[nvme] %s: interrupt attach unavailable (%ld); using polled CQ mode\n", __func__, rc);
-        ctrl->msi_enabled = FALSE;
-        ctrl->polled_mode = TRUE;
-        mmio_write32(NVME_INTM_ALL_VECTORS, (volatile u32 *)((ULONG)ctrl->bar0 + NVME_REG_INTMS));
+        Kprintf("[nvme] %s: interrupt attach failed: %s (%ld); polling completions\n", __func__,
+                pcie_strerror(rc), rc);
+        nvme_int_poll_instead(ctrl);
         return ERR_NO_ERROR;
     }
 
@@ -137,6 +161,7 @@ static s32 nvme_pci_int_enable(struct NVMeController *ctrl)
  *
  * Tries MSI-X, then MSI, then INTx.  nvme_pci_int_enable registers the
  * interrupt server and opens the controller-level mask where the mode allows.
+ * With none of them, the controller runs polled (nvme_int_poll_instead).
  */
 s32 nvme_int_enable(struct NVMeController *ctrl)
 {
@@ -157,6 +182,7 @@ void nvme_int_shutdown(struct NVMeController *ctrl)
     if (!ctrl || !ctrl->bar0)
         return;
 
+    /* Polled: nothing is attached; keep the controller's interrupt masked. */
     if (ctrl->polled_mode)
     {
         mmio_write32(NVME_INTM_ALL_VECTORS, (volatile u32 *)((ULONG)ctrl->bar0 + NVME_REG_INTMS));

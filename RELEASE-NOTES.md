@@ -4,6 +4,15 @@ Changes since v1.10.
 
 ---
 
+## New features
+
+- **A drive whose interrupt cannot be attached still works,** for example when
+  `gic400.library` is missing; the driver used to give up on it. It then looks for finished
+  commands on a timer, which is much slower and costs more CPU time: if a drive is unusually
+  slow, check that `gic400.library` is installed.
+
+---
+
 ## Bug fixes
 
 - **A partition whose RDB entry has no usable geometry is no longer mounted.** Only a damaged or
@@ -16,6 +25,7 @@ Changes since v1.10.
 ## Build & tooling
 
 - The `mounter` submodule moves to v2.2.
+- Builds against emu68-common 2.10 or newer.
 
 ---
 

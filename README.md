@@ -208,7 +208,7 @@ delivers on top of that is lower and varies with the filesystem.
 - PCIe-attached NVMe controller discovery and initialization through `bcmpcie.library`
 - controller reset, reinitialization, and basic failure recovery
 - interrupt handling through `bcmpcie.library`'s typed multi-vector API, preferring MSI-X, then
-  MSI, then INTx
+  MSI, then INTx; with no interrupt at all, the driver polls for completions on a timer
 - admin queue plus I/O queue operation adapted to the AmigaOS task model
 - namespace discovery for supported NVM namespaces
 - namespace filtering so only plain block namespaces are exposed as Amiga units
