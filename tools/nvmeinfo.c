@@ -2,11 +2,11 @@
 #ifdef __INTELLISENSE__
 #include <clib/exec_protos.h>
 #include <clib/dos_protos.h>
-#include <clib/bcmpcie_protos.h>
+#include <clib/pcie_protos.h>
 #else
 #include <proto/exec.h>
 #include <proto/dos.h>
-#include <proto/bcmpcie.h>
+#include <proto/pcie.h>
 #endif
 
 #include <exec/types.h>
@@ -15,7 +15,7 @@
 #include <libraries/pcitags.h>
 #include <iomem.h>
 
-struct Library     *BCMPCIEBase;
+struct Library     *PCIEBase;
 
 static const char verstag[] __attribute__((used)) = VERSTAG;
 
@@ -277,9 +277,9 @@ static void dump_nvme_regs(volatile UBYTE *bar0)
 
 int main(void)
 {
-    BCMPCIEBase = OpenLibrary((CONST_STRPTR)"bcmpcie.library", 1);
-    if (!BCMPCIEBase) {
-        Printf((CONST_STRPTR)"Failed to open bcmpcie.library\n");
+    PCIEBase = OpenLibrary((CONST_STRPTR)"pcie.library", 3);
+    if (!PCIEBase) {
+        Printf((CONST_STRPTR)"Failed to open pcie.library 3\n");
         return 10;
     }
 
@@ -306,6 +306,6 @@ int main(void)
         Printf((CONST_STRPTR)"No NVMe devices found (class 0x%06lx)\n",
                NVME_CLASS_CODE);
 
-    CloseLibrary(BCMPCIEBase);
+    CloseLibrary(PCIEBase);
     return 0;
 }

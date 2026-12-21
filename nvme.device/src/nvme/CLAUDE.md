@@ -4,7 +4,7 @@ Guidance for Claude Code when working in the `nvme.device` driver source.
 
 ## What this is
 
-`nvme.device` is the AmigaOS block-storage driver for PCIe NVMe SSDs on PiStorm/Emu68 (Pi 4B/CM4). Its protocol core was ported from the Linux 7.0 NVMe host driver onto the AmigaOS model: Exec tasks/message ports instead of blk-mq/workqueues, `bcmpcie.library` for PCIe, `gic400.library` for MSI, `emu68-common` DMA pools instead of the Linux DMA API.
+`nvme.device` is the AmigaOS block-storage driver for PCIe NVMe SSDs on PiStorm/Emu68 (Pi 4B/CM4). Its protocol core was ported from the Linux 7.0 NVMe host driver onto the AmigaOS model: Exec tasks/message ports instead of blk-mq/workqueues, `pcie.library` for PCIe, `gic400.library` for MSI, `emu68-common` DMA pools instead of the Linux DMA API.
 
 Exec units map 1:1 to NVMe **namespaces** — a two-namespace drive is two units sharing one controller.
 

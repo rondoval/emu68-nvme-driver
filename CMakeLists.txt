@@ -8,7 +8,7 @@ endif()
 set(VERSTRING "$VER: ${PROJECT_NAME} ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR} ${CURRENT_DATE}")
 
 find_package(Emu68Common 2.10 REQUIRED) # 2.10: drv_timer_arm_us(); 2.7: bitops.h; 2.6: reset_guard_set_defer(), reset_guard_done()
-find_package(Emu68PCIe 2.3 REQUIRED) # 2.3: libraries/pci_irq.h
+find_package(Emu68PCIe 3.0 REQUIRED) # 3.0: pcie.library (bcmpcie.library before), proto/pcie.h
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "Install path" FORCE)

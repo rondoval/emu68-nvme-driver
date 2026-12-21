@@ -52,9 +52,10 @@ The following areas are intentionally outside the scope of this driver:
 - AmigaOS 3.x running under Emu68
 - PiStorm accelerator with CM4
 - Emu68 exposing the Raspberry Pi PCIe path needed for NVMe access
-- `bcmpcie.library` 2.0 or later in `LIBS:` for BCM2711 PCIe bring-up, BAR assignment, and
-  interrupt allocation
-- `gic400.library` in `LIBS:` — used underneath by `bcmpcie.library` for interrupt delivery
+- `pcie.library` 3.0 or later in `LIBS:`, with the host-bridge module for your Pi
+  (`bcm2711-pcie.hostbridge` for a CM4), for PCIe bring-up, BAR assignment, and interrupt
+  allocation
+- `gic400.library` in `LIBS:` — used underneath by the host-bridge module for interrupt delivery
 - an NVMe SSD reachable through the BCM2711 PCIe controller
 
 For building from source you also need:
@@ -79,7 +80,8 @@ Runtime companion files that must already be present:
 | File | Destination |
 |---|---|
 | `gic400.library` | `LIBS:` |
-| `bcmpcie.library` | `LIBS:` |
+| `pcie.library` | `LIBS:` |
+| `bcm2711-pcie.hostbridge` (CM4, Pi 4) or `bcm2712-pcie.hostbridge` (Pi 5) | `LIBS:` |
 
 Optional, and only needed to automount non-Amiga partitions on MBR/GPT/superfloppy disks — the
 driver loads these from `L:` when the dostype is not already registered in `FileSystem.resource`:
@@ -205,9 +207,9 @@ delivers on top of that is lower and varies with the filesystem.
 
 ### Core driver functionality
 
-- PCIe-attached NVMe controller discovery and initialization through `bcmpcie.library`
+- PCIe-attached NVMe controller discovery and initialization through `pcie.library`
 - controller reset, reinitialization, and basic failure recovery
-- interrupt handling through `bcmpcie.library`'s typed multi-vector API, preferring MSI-X, then
+- interrupt handling through `pcie.library`'s typed multi-vector API, preferring MSI-X, then
   MSI, then INTx; with no interrupt at all, the driver polls for completions on a timer
 - admin queue plus I/O queue operation adapted to the AmigaOS task model
 - namespace discovery for supported NVM namespaces
@@ -352,7 +354,7 @@ reshaped around AmigaOS constraints:
 
 - controller work is driven by Amiga tasks and message ports rather than Linux workqueues and blk-mq
 - DMA-capable buffers use the common Emu68 allocation helpers
-- PCIe access and interrupt allocation go through `bcmpcie.library`
+- PCIe access and interrupt allocation go through `pcie.library`
 - user-facing diagnostics are exposed through Amiga device commands and small CLI tools, not sysfs
 
 That keeps the code close enough to Linux to reuse mature NVMe logic where it helps, while still

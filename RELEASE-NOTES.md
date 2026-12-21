@@ -22,10 +22,18 @@ Changes since v1.10.
 
 ---
 
+## Requirements
+
+- **Needs `pcie.library` 3.0,** the new name of `bcmpcie.library`, which comes with the same
+  driver archive. With an older `bcmpcie.library` alone the driver does not start.
+
+---
+
 ## Build & tooling
 
 - The `mounter` submodule moves to v2.2.
 - Builds against emu68-common 2.10 or newer.
+- Builds against emu68-pcie-library 3.0 (`proto/pcie.h`).
 
 ---
 

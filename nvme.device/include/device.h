@@ -15,7 +15,7 @@ struct NVMeController;
 
 #define LIB_MIN_VERSION 39 /* we use memory pools */
 
-/* Below FileSystem.resource (80) and bcmpcie.library (-41) which we open, above the
+/* Below FileSystem.resource (80) and pcie.library (-41) which we open, above the
  * boot menu (-50) that lists the volumes we mount.
  */
 #define DEVICE_PRIORITY (-43)

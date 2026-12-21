@@ -63,13 +63,6 @@ target_link_libraries(nvmeadm
         nvme_headers          # SDK headers: <devices/nvme.h> + <nvme/nvme_defs.h>
 )
 
-target_include_directories(nvmeinfo PRIVATE
-    # SFD-generated pcie headers (proto/bcmpcie.h etc.)
-    ${CMAKE_BINARY_DIR}/bcmpcie.library/generated/include
-    # bcmpcie.library public headers (libraries/pcie.h, libraries/pci_constants.h, libraries/openpci.h, libraries/pcitags.h)
-    ${CMAKE_SOURCE_DIR}/bcmpcie.library/include
-)
-
 # Hosted CLI programs: not ROMABLE, so no ROM check.
 
 install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/nvmeinfo DESTINATION C)
