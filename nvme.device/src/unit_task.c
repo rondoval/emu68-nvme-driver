@@ -213,11 +213,12 @@ static void nvme_timestamp_tick(struct NVMeController *ctrl, struct Device *Time
  */
 struct nvme_poll
 {
-    struct drv_timer timer;
-    ULONG interval_us; /* delay of the next look */
-    UWORD empty_looks; /* looks in a row that found nothing, counted up to
-                        * NVME_POLL_MIN_LOOKS */
-    BOOL armed;        /* a look is pending on the timer */
+    struct drv_timer timer; /* opened by the first look polled mode needs */
+    ULONG interval_us;      /* delay of the next look */
+    UWORD empty_looks;      /* looks in a row that found nothing, counted up to
+                             * NVME_POLL_MIN_LOOKS */
+    BOOL armed;             /* a look is pending on the timer */
+    BOOL open_tried;        /* nvme_poll_schedule tried to open the timer */
 };
 
 /*
@@ -294,11 +295,23 @@ static void nvme_poll_schedule(struct NVMeController *ctrl, struct nvme_poll *po
         return;
     }
 
-    if (!poll->armed)
+    if (poll->armed)
+        return;
+
+    /* Opened on first use, as a controller with an interrupt never needs it.
+     * Without it the tick still looks, every UNIT_TASK_POLL_DELAY_MS. */
+    if (!poll->open_tried)
     {
-        drv_timer_arm_us(&poll->timer, poll->interval_us);
-        poll->armed = TRUE;
+        poll->open_tried = TRUE;
+        if (!drv_timer_open(&poll->timer, ctrl->sysBase))
+            Kprintf("[nvme] %s: failed to open timer.device; looking on the tick only\n",
+                    __func__);
     }
+    if (!poll->timer.req)
+        return;
+
+    drv_timer_arm_us(&poll->timer, poll->interval_us);
+    poll->armed = TRUE;
 }
 
 /*
@@ -349,13 +362,9 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
     }
     drv_timer_arm_ms(&tick, UNIT_TASK_POLL_DELAY_MS);
 
-    /* Armed only in polled mode, while work is in flight */
-    struct nvme_poll poll = {.interval_us = NVME_POLL_MIN_US, .empty_looks = 0, .armed = FALSE};
-    if (!drv_timer_open(&poll.timer, SysBase))
-    {
-        Kprintf("[nvme] %s: failed to open timer.device\n", __func__);
-        goto close_tick;
-    }
+    /* Polled mode's timer: opened and armed by nvme_poll_schedule while work
+     * is in flight, never with an interrupt. */
+    struct nvme_poll poll = {.interval_us = NVME_POLL_MIN_US};
 
     ctrl->unit_task = FindTask(NULL);
     Signal(parent, SIGBREAKF_CTRL_F); /* signal success */
@@ -364,7 +373,6 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
 
     ULONG waitMask = (1UL << ctrl->msgPort->mp_SigBit) |
                      drv_timer_sigmask(&tick) |
-                     drv_timer_sigmask(&poll.timer) |
                      (1UL << ctrl->irq_signal) |
                      (1UL << ctrl->reset_signal) |
                      SIGBREAKF_CTRL_C;
@@ -372,7 +380,8 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
 
     do
     {
-        sigset = Wait(waitMask);
+        /* The poll timer's signal joins once it is open (0 until then) */
+        sigset = Wait(waitMask | drv_timer_sigmask(&poll.timer));
 
         /* From the ISR, or in polled mode another task's submission
          * (nvme_poll_kick): look now, and the pass schedules the polling. */
@@ -474,7 +483,6 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
     }
 
     drv_timer_close(&poll.timer);
-close_tick:
     drv_timer_close(&tick);
 free_reset_signal:
     FreeSignal(ctrl->reset_signal);
