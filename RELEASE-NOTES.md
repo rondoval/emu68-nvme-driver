@@ -666,9 +666,7 @@ and installed.
 
 Userland tooling can submit admin commands through `NSCMD_NVME_ADMIN_PASS`.
 Device-specific quirk handling carried over from the Linux driver is applied
-per controller (matched on PCI vendor:device) — for example, some controllers
-report MDTS = 0 yet cap transfers at 128 KB, and the driver clamps the
-effective transfer size accordingly for those devices. Host Memory Buffer setup
+per controller (matched on PCI vendor:device). Host Memory Buffer setup
 is performed for DRAM-less controllers that expose HMB capability and fit the
 Amiga memory budget.
 
