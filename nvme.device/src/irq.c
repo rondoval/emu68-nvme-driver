@@ -109,11 +109,14 @@ static s32 nvme_pci_int_enable(struct NVMeController *ctrl)
     LONG rc = pci_irq_attach(pcielibBase, ctrl->pci_dev, &ctrl->irq_isr, flags, &itype);
     if (rc != 0)
     {
-        Kprintf("[nvme] %s: interrupt attach failed: %s (%ld)\n", __func__,
-                pcie_strerror(rc), rc);
-        return -1;
+        Kprintf("[nvme] %s: interrupt attach unavailable (%ld); using polled CQ mode\n", __func__, rc);
+        ctrl->msi_enabled = FALSE;
+        ctrl->polled_mode = TRUE;
+        mmio_write32(NVME_INTM_ALL_VECTORS, (volatile u32 *)((ULONG)ctrl->bar0 + NVME_REG_INTMS));
+        return ERR_NO_ERROR;
     }
 
+    ctrl->polled_mode = FALSE;
     /* Message-signalled (MSI or MSI-X) vs INTx steers the ISR's masking path. */
     ctrl->msi_enabled = (itype != PCI_IRQ_INTX);
 
@@ -154,6 +157,13 @@ void nvme_int_shutdown(struct NVMeController *ctrl)
     if (!ctrl || !ctrl->bar0)
         return;
 
+    if (ctrl->polled_mode)
+    {
+        mmio_write32(NVME_INTM_ALL_VECTORS, (volatile u32 *)((ULONG)ctrl->bar0 + NVME_REG_INTMS));
+        ctrl->polled_mode = FALSE;
+        return;
+    }
+
     struct Library *pcielibBase = ctrl->device->pcieBase;
 
     /* INTx: quiet the pin at the controller.  MSI/MSI-X: the detach closes the
@@ -174,6 +184,8 @@ void nvme_int_shutdown(struct NVMeController *ctrl)
  */
 void nvme_int_rearm(struct NVMeController *ctrl)
 {
+    if (ctrl->polled_mode)
+        return;
     if (likely(ctrl->msi_enabled))
     {
         struct Library *pcielibBase = ctrl->device->pcieBase;
