@@ -495,6 +495,8 @@ s32 nvme_setup_admin_queue(struct NVMeController *ctrl)
 
     if (nvme_setup_queue(ctrl, &ctrl->admin_q, 0, NVME_ADMIN_QUEUE_SIZE) != 0)
         return -1;
+    /* A fresh queue holds no AER, whatever a reset left counted. */
+    ctrl->aer_inflight = 0;
 
     /* AQA: ACQS in [27:16], ASQS in [11:0].  Both are 0-based, so a
      * 64-entry queue is encoded as 63 = 0x3F. */

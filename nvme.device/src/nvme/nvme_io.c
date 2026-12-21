@@ -530,6 +530,26 @@ static struct nvme_request *nvme_req_alloc_io(struct NVMeUnit *unit,
  * ---------------------------------------------------------------- */
 
 /*
+ * nvme_poll_kick - start polling for a command another task just submitted.
+ *
+ * In polled mode (ctrl->polled_mode) no interrupt reports the completion; the
+ * unit task arms its poll timer at the end of each pass of its loop while
+ * work is in flight.  What the unit task submits itself is covered by that.
+ * A command from another task (AdminWorker, a synchronous admin caller)
+ * raises irq_signal, so the unit task runs a pass and starts polling for it.
+ * Without polling this is one flag test.
+ *
+ * @ctrl: the controller the command went to
+ */
+static inline void nvme_poll_kick(struct NVMeController *ctrl)
+{
+    struct ExecBase *SysBase = ctrl->sysBase;
+
+    if (ctrl->polled_mode && ctrl->unit_task && FindTask(NULL) != ctrl->unit_task)
+        Signal(ctrl->unit_task, 1UL << ctrl->irq_signal);
+}
+
+/*
  * nvme_sq_commit - ring the SQ-tail doorbell iff the tail advanced since
  * the last write.  The device only ever needs the newest tail, so a run of
  * SQEs written since the previous commit costs a single doorbell (mirrors
@@ -548,6 +568,7 @@ static inline void nvme_sq_commit(struct nvme_queue *q)
         emu68_barrier();
         mmio_write32_relaxed((u32)q->sq_tail, (volatile UBYTE *)q->ctrl->bar0 + q->sq_db_off);
         q->last_sq_tail = q->sq_tail;
+        nvme_poll_kick(q->ctrl);
     }
 }
 

@@ -207,6 +207,114 @@ static void nvme_timestamp_tick(struct NVMeController *ctrl, struct Device *Time
 }
 
 /*
+ * Polled mode's look for completions (unit task only).  Without an interrupt
+ * the unit task checks the completion queues on this timer while work is in
+ * flight, separately from its housekeeping tick, which keeps its period.
+ */
+struct nvme_poll
+{
+    struct drv_timer timer; /* opened by the first look polled mode needs */
+    ULONG interval_us;      /* delay of the next look */
+    UWORD empty_looks;      /* looks in a row that found nothing, counted up to
+                             * NVME_POLL_MIN_LOOKS */
+    BOOL armed;             /* a look is pending on the timer */
+    BOOL open_tried;        /* nvme_poll_schedule tried to open the timer */
+};
+
+/*
+ * nvme_poll_needed - is there work polled mode must look for?
+ *
+ * Anything in flight on the I/O queue, or on the admin queue beyond its Async
+ * Event Requests.  An AER waits for an event and may never complete: polling
+ * for it would keep the timer running for good.  Its events are still found,
+ * by the look on every unit-task tick.
+ *
+ * @ctrl: the controller
+ *
+ * Return: TRUE while the poll timer should run.
+ */
+static BOOL nvme_poll_needed(const struct NVMeController *ctrl)
+{
+    return ctrl->io_q.inflight_count > 0 ||
+           ctrl->admin_q.inflight_count > ctrl->aer_inflight;
+}
+
+/*
+ * nvme_poll_fired - the poll timer expired: look for completions.
+ *
+ * A look that finds completions keeps the shortest interval for the next.
+ * After NVME_POLL_MIN_LOOKS looks in a row that find none, each further one
+ * doubles it, up to NVME_POLL_MAX_US, so a long transfer is not looked at
+ * every NVME_POLL_MIN_US.
+ *
+ * @ctrl: the controller
+ * @poll: the unit task's poll state
+ */
+static void nvme_poll_fired(struct NVMeController *ctrl, struct nvme_poll *poll)
+{
+    drv_timer_consume(&poll->timer);
+    poll->armed = FALSE;
+
+    if (!ctrl->polled_mode)
+        return;
+
+    if (nvme_process_completions(ctrl) > 0)
+    {
+        poll->interval_us = NVME_POLL_MIN_US;
+        poll->empty_looks = 0;
+        return;
+    }
+
+    if (poll->empty_looks < NVME_POLL_MIN_LOOKS)
+        poll->empty_looks++;
+    if (poll->empty_looks < NVME_POLL_MIN_LOOKS)
+        return;
+
+    if (poll->interval_us < NVME_POLL_MAX_US / 2)
+        poll->interval_us *= 2;
+    else
+        poll->interval_us = NVME_POLL_MAX_US;
+}
+
+/*
+ * nvme_poll_schedule - arm the next look, at the end of a unit-task pass.
+ *
+ * Called after the pass has reaped and dispatched, so what it submitted is
+ * counted.  With nothing to look for, the interval goes back to the minimum:
+ * the next burst starts with a quick look.
+ *
+ * @ctrl: the controller
+ * @poll: the unit task's poll state
+ */
+static void nvme_poll_schedule(struct NVMeController *ctrl, struct nvme_poll *poll)
+{
+    if (!ctrl->polled_mode || !nvme_poll_needed(ctrl))
+    {
+        poll->interval_us = NVME_POLL_MIN_US;
+        poll->empty_looks = 0;
+        return;
+    }
+
+    if (poll->armed)
+        return;
+
+    /* Opened on first use, as a controller with an interrupt never needs it.
+     * Without it the tick still looks, every UNIT_TASK_POLL_DELAY_MS. */
+    if (!poll->open_tried)
+    {
+        poll->open_tried = TRUE;
+        if (!drv_timer_open(&poll->timer, ctrl->sysBase))
+            Kprintf("[nvme] %s: failed to open timer.device; looking on the tick only\n",
+                    __func__);
+    }
+    if (!poll->timer.req)
+        return;
+
+    drv_timer_arm_us(&poll->timer, poll->interval_us);
+    poll->armed = TRUE;
+}
+
+/*
  * UnitTask - per-controller task body.
  *
  * Initialises ctrl->msgPort (the shared I/O port for all namespaces on
@@ -254,6 +362,10 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
     }
     drv_timer_arm_ms(&tick, UNIT_TASK_POLL_DELAY_MS);
 
+    /* Polled mode's timer: opened and armed by nvme_poll_schedule while work
+     * is in flight, never with an interrupt. */
+    struct nvme_poll poll = {.interval_us = NVME_POLL_MIN_US};
+
     ctrl->unit_task = FindTask(NULL);
     Signal(parent, SIGBREAKF_CTRL_F); /* signal success */
 
@@ -268,8 +380,11 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
 
     do
     {
-        sigset = Wait(waitMask);
+        /* The poll timer's signal joins once it is open (0 until then) */
+        sigset = Wait(waitMask | drv_timer_sigmask(&poll.timer));
 
+        /* From the ISR, or in polled mode another task's submission
+         * (nvme_poll_kick): look now, and the pass schedules the polling. */
         if (sigset & (1UL << ctrl->irq_signal))
         {
 #ifdef PROFILE
@@ -287,6 +402,9 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
             nvme_int_rearm(ctrl);
         }
 
+        if (sigset & drv_timer_sigmask(&poll.timer))
+            nvme_poll_fired(ctrl, &poll);
+
         if (sigset & (1UL << ctrl->reset_signal))
         {
             /* Coalesce any further reset requests that arrived while
@@ -299,6 +417,12 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
         if (sigset & drv_timer_sigmask(&tick))
         {
             drv_timer_consume(&tick);
+
+            /* Polled: look on every tick too.  That finds AER events, which
+             * nvme_poll_needed leaves out, and comes before the watchdog, so
+             * a command that has finished never counts as timed out. */
+            if (ctrl->polled_mode)
+                (void)nvme_process_completions(ctrl);
 
             nvme_tick_watchdog(ctrl);
             nvme_reset_warn_tick(ctrl);
@@ -320,12 +444,17 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
          * new msgPort traffic and resubmits stashed (back-pressured) I/O.
          * Skipped on the stopping pass: we're about to tear down. */
         if (!(sigset & SIGBREAKF_CTRL_C))
+        {
             nvme_drain_msgport(ctrl);
+            nvme_poll_schedule(ctrl, &poll);
+        }
 
         if (sigset & SIGBREAKF_CTRL_C)
         {
             Kprintf("[nvme] %s: controller task stopping\n", __func__);
             drv_timer_cancel(&tick);
+            if (poll.armed)
+                drv_timer_cancel(&poll.timer);
         }
 
     } while ((sigset & SIGBREAKF_CTRL_C) == 0);
@@ -353,6 +482,7 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
         }
     }
 
+    drv_timer_close(&poll.timer);
     drv_timer_close(&tick);
 free_reset_signal:
     FreeSignal(ctrl->reset_signal);

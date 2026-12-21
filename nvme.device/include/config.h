@@ -42,6 +42,14 @@
 #define DEVICE_USE_MSIX TRUE
 #endif
 
+/* Set FALSE to run without an interrupt, as the driver does when none can be
+ * attached: the unit task then looks for completions on a timer of its own
+ * (see NVME_POLL_MIN_US).  For testing that fallback on machines where an
+ * interrupt does attach. */
+#ifndef DEVICE_USE_IRQ
+#define DEVICE_USE_IRQ TRUE
+#endif
+
 /* NVMe interrupt coalescing (Set Features 0x08), disabled by default.
  *
  * TIME is the aggregation window in 100 µs units; THR is the completion
@@ -64,6 +72,17 @@
 #define STACK_SIZE              65535
 #define UNIT_TASK_PRIORITY      10
 #define UNIT_TASK_POLL_DELAY_MS 100
+/* Polled mode (no interrupt attached): the unit task looks for completions
+ * NVME_POLL_MIN_US after work is submitted, and waits that long again for the
+ * first NVME_POLL_MIN_LOOKS looks, as most commands finish within a few hundred
+ * microseconds.  Each later look that finds none doubles the wait, up to
+ * NVME_POLL_MAX_US; one that finds some starts again at the minimum.  A finished
+ * command waits up to one interval to be seen, so the maximum bounds what
+ * polling adds to a long command.  Each look costs a timer.device expiry, a CIA
+ * interrupt and a task switch. */
+#define NVME_POLL_MIN_US        100
+#define NVME_POLL_MIN_LOOKS     2
+#define NVME_POLL_MAX_US        500
 /* The drive's clock (Timestamp feature) is set only from a real date.  Until the
  * Amiga clock is loaded at boot, the system time counts from 1 January 1978, and a
  * driver in ROM probes before that.  A time before this one (1 January 2026,
