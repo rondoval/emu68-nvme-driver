@@ -73,7 +73,6 @@ static BOOL nvme_pci_is_supported(struct Library *pcielibBase, struct pci_dev *p
 
 static s32 hw_init(struct NVMeController *ctrl)
 {
-    struct ExecBase *SysBase = ctrl->sysBase;
     struct Library *pcielibBase = ctrl->device->pcieBase;
     struct pci_dev *pd = ctrl->pci_dev;
 
@@ -82,7 +81,9 @@ static s32 hw_init(struct NVMeController *ctrl)
     if (!nvme_pci_is_supported(pcielibBase, pd))
         return ERR_CONTROLLER_ERROR;
 
-    if (!SetBoardAttrs(pd, PRM_BoardOwner, (ULONG)FindTask(NULL), TAG_DONE))
+    /* The owner is a Node that lives as long as the claim and names the
+     * driver: the device base, not the task that happened to open us first */
+    if (!SetBoardAttrs(pd, PRM_BoardOwner, (ULONG)&ctrl->device->device.dd_Library.lib_Node, TAG_DONE))
     {
         Kprintf("[nvme] %s: board already owned\n", __func__);
         return ERR_CONTROLLER_ERROR;
