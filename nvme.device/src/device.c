@@ -17,6 +17,7 @@
 #include <dos/dos.h>
 
 #include <libraries/openpci.h>
+#include <devtree.h>
 #include <emu68_features.h>
 #include <minlist.h>
 
@@ -47,14 +48,14 @@ static const char vdIdString[] = VD_IDSTRING;
 
 #ifdef MOUNTER_LOG
 /* MOUNTER_LOG sink: route the mounter submodule's diagnostics (%l-normalized
- * RawDoFmt format strings) to the debug backend (debug.h fmt_vformat sink).  Prototype declared here
+ * RawDoFmt format strings) to the debug backend (debug.h).  Prototype declared here
  * because the mounter only declares it internally. */
 void mounter_log(const char *fmt, ...);
 void mounter_log(const char *fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
-    fmt_vformat(debug_putch, NULL, (CONST_STRPTR)fmt, args);
+    debug_vprintf(fmt, args);
     va_end(args);
 }
 #endif
@@ -144,6 +145,14 @@ static s32 nvme_open_libraries(struct NVMeDevice *base)
         return ERR_NO_ERROR; /* already open */
 
     nvme_close_libraries(base);
+
+    APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
+    base->timer = DeviceTreeBase != NULL ? DT_GetSystemTimer(DeviceTreeBase) : NULL;
+    if (base->timer == NULL)
+    {
+        Kprintf("[nvme] %s: no system timer\n", __func__);
+        return ERR_LIBRARY_ERROR;
+    }
 
     base->utilityBase = OpenLibrary((CONST_STRPTR) "utility.library", LIB_MIN_VERSION);
     if (base->utilityBase == NULL)

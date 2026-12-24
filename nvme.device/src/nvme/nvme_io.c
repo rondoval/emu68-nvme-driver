@@ -609,7 +609,7 @@ BYTE nvme_submit_io(struct nvme_request *req)
 {
     struct ExecBase *SysBase = req->sysBase;
     struct nvme_queue *q = req->q;
-    PERF_T0(t_submit);
+    PERF_T0(&q->ctrl->perf, t_submit);
 
     if (!q->sq)
     {
@@ -649,7 +649,7 @@ BYTE nvme_submit_io(struct nvme_request *req)
 
     q->sq_tail = next;
 
-    req->submit_us = get_time();
+    req->submit_us = get_time(q->ctrl->timer);
 
     KprintfT("[nvme] submit_io: qid=%lu cid=0x%lx opcode=0x%02lx (%s) slot=%lu next=%lu db_off=0x%lx\n",
              (ULONG)q->qid,
@@ -930,7 +930,7 @@ void nvme_io_context_finish(struct nvme_io_context *ctx)
 
     nvme_reply(ctx->unit->device, io);
 #ifdef PROFILE
-    ctrl->reply_stamp = get_time() | 1;
+    ctrl->reply_stamp = get_time(ctrl->timer) | 1;
 #endif
     slab_free(&ctrl->ctx_slab, ctx);
 }

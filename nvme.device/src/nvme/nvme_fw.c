@@ -135,19 +135,19 @@ void nvme_fw_act_work(struct NVMeController *ctrl)
 	/* MTFA is reported in 100 ms units (NVMe Base 2.1 §5.1.13.2.1); the
 	 * fallback NVME_ADMIN_TIMEOUT is already in ms. */
 	const u32 fw_act_deadline_us = ctrl->mtfa
-									   ? get_time() + (u32)ctrl->mtfa * 100U * 1000U
-									   : get_time() + (u32)NVME_ADMIN_TIMEOUT * 1000U;
+									   ? get_time(ctrl->timer) + (u32)ctrl->mtfa * 100U * 1000U
+									   : get_time(ctrl->timer) + (u32)NVME_ADMIN_TIMEOUT * 1000U;
 
 	nvme_quiesce_io_queues(ctrl);
 	while (nvme_ctrl_pp_status(ctrl))
 	{
-		if (time_deadline_passed(get_time(), fw_act_deadline_us))
+		if (time_deadline_passed(get_time(ctrl->timer), fw_act_deadline_us))
 		{
 			Kprintf("[nvme] Fw activation timeout, reset controller\n");
 			nvme_reset_ctrl(ctrl);
 			return;
 		}
-		delay_ms(100);
+		delay_ms(ctrl->timer, 100);
 	}
 
 	if (!nvme_change_ctrl_state(ctrl, NVME_CTRL_CONNECTING) ||

@@ -299,6 +299,7 @@ struct NVMeController
 	struct NVMeDevice *device; /* Owning device base shared by all controllers. */
 	struct ExecBase *sysBase; /* device->sysBase, copied at probe (one hop for every ctrl path). */
 	struct Library *utilityBase; /* Cached Utility library pointer for helper calls. */
+	struct system_timer *timer; /* device->timer, copied at probe: what every wait and time stamp reads (timing.h). */
 
 	/* PCIe attachment and interrupt plumbing. */
 	struct pci_dev *pci_dev; /* OpenPCI descriptor for this NVMe function. */

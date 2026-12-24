@@ -56,6 +56,7 @@ struct NVMeDevice
     struct ExecBase *sysBase;
     struct Library *utilityBase;
     struct Library *pcieBase;
+    struct system_timer *timer; /* from the device tree, with the libraries; each controller copies it */
     struct reset_guard resetGuard; /* pre-reset DMA quiesce + SHN hooks */
     volatile UBYTE resetWarned; /* Ctrl-Amiga-Amiga seen: the unit tasks drain, then
                                  * AdminWorker shuts each controller down */

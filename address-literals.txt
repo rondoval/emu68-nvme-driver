@@ -1,0 +1,6 @@
+# Numbers from 0x80000000 on that are no peripheral's address: <file> <value> <reason>.
+# Read by emu68-common/scripts/address-literal-check.py, which the stack's build runs.
+
+nvme.device/mounter/mount/mounter_table.c 0xEDB88320  the polynomial of CRC-32
+nvme.device/mounter/mount/mounter_hunk.c 0x80000000   the top bit of a hunk number
+tools/nvmeadm_identify.c 0xFFFFFFFE                   a namespace ID, the last a list can go on from

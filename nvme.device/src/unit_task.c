@@ -115,7 +115,7 @@ static void nvme_drain_msgport(struct NVMeController *ctrl)
             AddTail(pending, (struct Node *)io);
         else
         {
-            PERF_T0(t_dispatch);
+            PERF_T0(&ctrl->perf, t_dispatch);
             ProcessCommand(io);
             PERF_ADD(&ctrl->perf, NP_DISPATCH, t_dispatch);
         }
@@ -394,7 +394,7 @@ void UnitTask(struct NVMeController *ctrl, struct Task *parent)
                 ctrl->irq_stamp = 0;
             }
 #endif
-            PERF_T0(t_drain);
+            PERF_T0(&ctrl->perf, t_drain);
             u32 cqes = nvme_process_completions(ctrl);
             PERF_ADD(&ctrl->perf, NP_DRAIN, t_drain);
             PERF_HIST_ADD(&ctrl->cqe_per_wake, cqes);

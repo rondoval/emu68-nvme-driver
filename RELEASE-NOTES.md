@@ -32,7 +32,7 @@ Changes since v1.10.
 ## Build & tooling
 
 - The `mounter` submodule moves to v2.2.
-- Builds against emu68-common 2.10 or newer.
+- Builds against emu68-common 3.0.
 - Builds against emu68-pcie-library 3.0 (`proto/pcie.h`).
 
 ---
