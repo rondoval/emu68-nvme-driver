@@ -25,6 +25,7 @@
 #include <utility/tagitem.h>
 
 #include <minlist.h>
+#include <errors.h> /* ENODEV */
 #include <timing.h> /* get_time, delay_us, delay_ms, time_deadline_passed */
 
 #include <nvme/nvme_completion.h>
@@ -142,7 +143,7 @@ static int nvme_wait_ready(struct NVMeController *ctrl, u32 mask, u32 val,
 #ifndef DEBUG
     (void)op; /* only referenced by debug logging */
 #endif
-    u32 start_us = get_time(ctrl->timer);
+    u32 start_us = get_time(&ctrl->clock);
     u32 deadline_us = start_us + timeout * 1000000U;
     int polls = 0;
 #ifndef TRACE
@@ -165,16 +166,16 @@ static int nvme_wait_ready(struct NVMeController *ctrl, u32 mask, u32 val,
         {
             KprintfT("[nvme] wait_ready(%s): OK CSTS=%08lx after %ld polls / %lu ms\n",
                      op, (ULONG)csts, (LONG)polls,
-                     (ULONG)((get_time(ctrl->timer) - start_us) / 1000U));
+                     (ULONG)((get_time(&ctrl->clock) - start_us) / 1000U));
             return 0;
         }
 
-        delay_ms(ctrl->timer, 1);
-        if (time_deadline_passed(get_time(ctrl->timer), deadline_us))
+        delay_ms(&ctrl->clock, 1);
+        if (time_deadline_passed(get_time(&ctrl->clock), deadline_us))
         {
             Kprintf("[nvme] %s: Device not ready; aborting %s, CSTS=%08lx after %lu ms\n",
                     __func__, op, (ULONG)csts,
-                    (ULONG)((get_time(ctrl->timer) - start_us) / 1000U));
+                    (ULONG)((get_time(&ctrl->clock) - start_us) / 1000U));
             return -ENODEV;
         }
     }
@@ -387,7 +388,7 @@ static int nvme_disable_ctrl(struct NVMeController *ctrl)
     nvme_reg_write32(ctrl, NVME_REG_CC, ctrl->ctrl_config);
 
     if (ctrl->quirks & NVME_QUIRK_DELAY_BEFORE_CHK_RDY)
-        delay_ms(ctrl->timer, NVME_QUIRK_DELAY_AMOUNT);
+        delay_ms(&ctrl->clock, NVME_QUIRK_DELAY_AMOUNT);
     return nvme_wait_ready(ctrl, NVME_CSTS_RDY, 0,
                            (u32)((NVME_CAP_TIMEOUT(ctrl->cap) + 1U) / 2U), "reset");
 }
@@ -708,9 +709,9 @@ s32 nvme_probe_all(struct NVMeDevice *base)
         ctrl->device = base;
         ctrl->sysBase = base->sysBase;
         ctrl->utilityBase = base->utilityBase;
-        ctrl->timer = base->timer;
+        ctrl->clock = base->clock;
         ctrl->perf = (struct perf){
-            ctrl->timer, "nvme", nvme_perf_names, ctrl->perf_slots, NP_SLOT_COUNT};
+            &ctrl->clock, "nvme", nvme_perf_names, ctrl->perf_slots, NP_SLOT_COUNT};
         ctrl->cqe_per_wake = (struct perf_hist){
             "nvme", "cqe_per_wake", nvme_cqe_per_wake_bounds,
             ctrl->cqe_per_wake_buckets, NVME_CQE_PER_WAKE_BOUNDS};

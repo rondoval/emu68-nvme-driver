@@ -147,10 +147,9 @@ static s32 nvme_open_libraries(struct NVMeDevice *base)
     nvme_close_libraries(base);
 
     APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
-    base->timer = DeviceTreeBase != NULL ? DT_GetSystemTimer(DeviceTreeBase) : NULL;
-    if (base->timer == NULL)
+    if (DeviceTreeBase == NULL || !DT_GetClock(DeviceTreeBase, &base->clock))
     {
-        Kprintf("[nvme] %s: no system timer\n", __func__);
+        Kprintf("[nvme] %s: no clock in the device tree\n", __func__);
         return ERR_LIBRARY_ERROR;
     }
 

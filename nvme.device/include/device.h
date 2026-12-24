@@ -9,6 +9,7 @@
 
 #include <types.h>   /* u64 / s32 used in the struct + prototype declarations below */
 #include <reset_guard.h>
+#include <timing.h>
 #include "scsi/scsi_target.h" /* enum ScsiSense: a unit's SCSI sense data */
 
 struct NVMeController;
@@ -56,7 +57,7 @@ struct NVMeDevice
     struct ExecBase *sysBase;
     struct Library *utilityBase;
     struct Library *pcieBase;
-    struct system_timer *timer; /* from the device tree, with the libraries; each controller copies it */
+    struct clock clock; /* from the device tree, with the libraries; each controller copies it */
     struct reset_guard resetGuard; /* pre-reset DMA quiesce + SHN hooks */
     volatile UBYTE resetWarned; /* Ctrl-Amiga-Amiga seen: the unit tasks drain, then
                                  * AdminWorker shuts each controller down */

@@ -206,7 +206,7 @@ static void nvme_retry_req(struct nvme_request *req)
 	if (crd && ac)
 	{
 		u32 delay_ms = ac->crdt[crd - 1] * 100U;
-		req->deadline_us = get_time(ac->timer) + delay_ms * 1000U;
+		req->deadline_us = get_time(&ac->clock) + delay_ms * 1000U;
 		AddTailMinList(&ac->retry_list, &req->node);
 		return;
 	}
@@ -276,7 +276,7 @@ static void nvme_end_req(struct nvme_request *req)
 		nvme_io_finish(req->io, error, req->io->io_Length);
 		nvme_reply(req->q->ctrl->device, req->io);
 #ifdef PROFILE
-		req->q->ctrl->reply_stamp = get_time(req->q->ctrl->timer) | 1;
+		req->q->ctrl->reply_stamp = get_time(&req->q->ctrl->clock) | 1;
 #endif
 	}
 }

@@ -64,7 +64,7 @@ ULONG nvme_int_isr(struct ExecBase *SysBase asm("a6"),
     (void)vector;
 
 #ifdef PROFILE
-    ctrl->irq_stamp = get_time(ctrl->timer) | 1; /* 0 means "no stamp" */
+    ctrl->irq_stamp = get_time(&ctrl->clock) | 1; /* 0 means "no stamp" */
 #endif
 
     if (likely(ctrl->msi_enabled))

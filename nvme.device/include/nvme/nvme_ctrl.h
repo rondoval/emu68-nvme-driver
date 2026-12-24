@@ -4,6 +4,7 @@
 
 #include <nvme/nvme_core.h>	 /* foundation types, nvme_defs.h (enum nvme_ctrl_type, NVME_CC_*) */
 #include <nvme/nvme_queue.h> /* struct nvme_queue embedded in NVMeController */
+#include <timing.h>		 /* struct clock */
 #include <dma_mem.h>		 /* struct dma_mem_ctx, region DMA pool */
 #include <perf.h>		 /* [nvme] datapath timing (PERF_T0/PERF_ADD, struct perf) */
 #include "scsi/scsi_target.h"	 /* struct ScsiIdentity, INQUIRY's strings */
@@ -299,7 +300,7 @@ struct NVMeController
 	struct NVMeDevice *device; /* Owning device base shared by all controllers. */
 	struct ExecBase *sysBase; /* device->sysBase, copied at probe (one hop for every ctrl path). */
 	struct Library *utilityBase; /* Cached Utility library pointer for helper calls. */
-	struct system_timer *timer; /* device->timer, copied at probe: what every wait and time stamp reads (timing.h). */
+	struct clock clock; /* device->clock, copied at probe: what every wait and time stamp reads (timing.h). */
 
 	/* PCIe attachment and interrupt plumbing. */
 	struct pci_dev *pci_dev; /* OpenPCI descriptor for this NVMe function. */

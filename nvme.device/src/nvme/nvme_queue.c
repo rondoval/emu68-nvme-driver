@@ -438,7 +438,7 @@ void nvme_tick_watchdog(struct NVMeController *ctrl)
      * Same unit-task context as the IRQ-driven drain, so this is safe. */
     nvme_process_completions(ctrl);
 
-    u32 now = get_time(ctrl->timer);
+    u32 now = get_time(&ctrl->clock);
 
     watchdog_scan_queue(&ctrl->admin_q, now);
     watchdog_scan_queue(&ctrl->io_q, now);
@@ -846,7 +846,7 @@ void nvme_wait_freeze(struct NVMeController *ctrl)
     if (!ctrl)
         return;
     while (ctrl->io_q.inflight_count > 0)
-        delay_ms(ctrl->timer, 10);
+        delay_ms(&ctrl->clock, 10);
 }
 
 /*
