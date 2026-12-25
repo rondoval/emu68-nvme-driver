@@ -21,6 +21,7 @@
 
 #include <libraries/pci_constants.h>
 #include <libraries/openpci.h>
+#include <libraries/pcie.h> /* PRM_DMAOffset */
 #include <libraries/pcitags.h>
 #include <utility/tagitem.h>
 
@@ -72,6 +73,12 @@ static BOOL nvme_pci_is_supported(struct Library *pcielibBase, struct pci_dev *p
     return TRUE;
 }
 
+/**
+ * hw_init() - Claim the PCIe board, map BAR0 and learn the board's DMA offset.
+ * @ctrl: the controller, its pci_dev set
+ *
+ * Return: ERR_NO_ERROR, or ERR_CONTROLLER_ERROR with the board not claimed.
+ */
 static s32 hw_init(struct NVMeController *ctrl)
 {
     struct Library *pcielibBase = ctrl->device->pcieBase;
@@ -96,9 +103,14 @@ static s32 hw_init(struct NVMeController *ctrl)
         return ERR_CONTROLLER_ERROR;
     }
 
+    /* A pcie.library that does not know the tag leaves the 0 */
+    ctrl->dma_offset = 0;
+    GetBoardAttrs(pd, PRM_DMAOffset, (ULONG)&ctrl->dma_offset, TAG_DONE);
+
     pci_set_master(pd);
     ctrl->bar0 = (volatile void *)(ULONG)pd->base_address[0];
-    KprintfT("[nvme] %s: BAR0=%lx\n", __func__, (ULONG)ctrl->bar0);
+    KprintfT("[nvme] %s: BAR0=%lx dma_offset=0x%lx%08lx\n", __func__, (ULONG)ctrl->bar0,
+             u64_hi32(ctrl->dma_offset), u64_lo32(ctrl->dma_offset));
     return ERR_NO_ERROR;
 }
 

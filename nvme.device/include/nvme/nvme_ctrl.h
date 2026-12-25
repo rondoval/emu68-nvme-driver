@@ -177,8 +177,9 @@ enum nvme_quirks
 	 * The controller does not properly handle DMA addresses over
 	 * 48 bits.
 	 *
-	 * Driver: nothing to do -- every address handed to the controller
-	 * already fits well within 48 bits.
+	 * Driver: nothing to do -- every address handed to the controller is
+	 * a 32-bit one plus the PCIe bridge's DMA offset, which stays well
+	 * within 48 bits.
 	 */
 	NVME_QUIRK_DMA_ADDRESS_BITS_48 = (1 << 16),
 
@@ -342,6 +343,7 @@ struct NVMeController
 	u16 timestamp_ticks; /* unit-task ticks since the Amiga clock was last looked at */
 
 	/* Shared allocation state. */
+	bus_addr_t dma_offset; /* what the drive adds to a 68k address in RAM, PRM_DMAOffset of pcie.library: nvme_bus_addr() */
 	struct dma_mem_ctx dma_ctx; /* Emu68 (DMA-reachable) RAM regions; backs dmaPool */
 	struct dma_pool *dmaPool;	/* region-restricted DMA pool (Emu68 RAM) for DMA buffers */
 	APTR metaPool;				/* ordinary Exec pool for CPU-only metadata */
@@ -426,6 +428,39 @@ struct NVMeController
 	u32 reply_stamp; /* last I/O reply's get_time() | 1 for NP_CLIENT; 0 = none */
 	u32 perf_ticks; /* watchdog ticks since the last report */
 };
+
+/* ------------------------------------------------------------------ */
+/* The drive's addresses                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * nvme_bus_addr() - Where the drive finds something in RAM.
+ * @ctrl: the controller
+ * @ptr: the 68k's pointer to it
+ *
+ * Every address the drive gets comes from here: a queue's base, a PRP entry or
+ * list pointer, the Host Memory Buffer.  The offset is that of the PCIe bridge's
+ * inbound window, a multiple of the window's size, so an address has the same
+ * place in its page on both sides.
+ *
+ * Return: the address, for a register or, through le64(), for a field.
+ */
+static inline bus_addr_t nvme_bus_addr(const struct NVMeController *ctrl, const volatile void *ptr)
+{
+	return ctrl->dma_offset + (ULONG)ptr;
+}
+
+/**
+ * nvme_ram_ptr() - The 68k's pointer for an address nvme_bus_addr() gave.
+ * @ctrl: the controller
+ * @bus_addr: the drive's address
+ *
+ * Return: the pointer.
+ */
+static inline void *nvme_ram_ptr(const struct NVMeController *ctrl, bus_addr_t bus_addr)
+{
+	return (void *)(ULONG)(bus_addr - ctrl->dma_offset);
+}
 
 /* ------------------------------------------------------------------ */
 /* Inline register / state accessors                                   */

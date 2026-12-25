@@ -504,12 +504,10 @@ s32 nvme_setup_admin_queue(struct NVMeController *ctrl)
               ((u32)(NVME_ADMIN_QUEUE_SIZE - 1));
     mmio_write32(aqa, bar + NVME_REG_AQA);
 
-    /* On emu68 PiStorm the device sees the same physical address the
-     * CPU sees, so the SQ/CQ pointers go straight into ASQ/ACQ.  Low
-     * 12 bits MUST be zero — dma_alloc with page alignment guarantees
-     * that. */
-    u64 asq_addr = (u64)(ULONG)ctrl->admin_q.sq;
-    u64 acq_addr = (u64)(ULONG)ctrl->admin_q.cq;
+    /* ASQ/ACQ take the addresses the drive uses.  Low 12 bits MUST be
+     * zero — dma_alloc with page alignment guarantees that. */
+    const bus_addr_t asq_addr = nvme_bus_addr(ctrl, ctrl->admin_q.sq);
+    const bus_addr_t acq_addr = nvme_bus_addr(ctrl, ctrl->admin_q.cq);
     mmio_write32((u32)asq_addr, bar + NVME_REG_ASQ);
     mmio_write32((u32)(asq_addr >> 32), bar + NVME_REG_ASQ + 4);
     mmio_write32((u32)acq_addr, bar + NVME_REG_ACQ);
@@ -539,7 +537,7 @@ static void nvme_build_create_cq(struct NVMeController *ctrl, struct nvme_comman
 {
     memset(cmd, 0, sizeof(*cmd));
     cmd->create_cq.opcode = nvme_admin_create_cq;
-    cmd->create_cq.prp1 = le64((u64)(ULONG)ctrl->io_q.cq);
+    cmd->create_cq.prp1 = le64(nvme_bus_addr(ctrl, ctrl->io_q.cq));
     cmd->create_cq.cqid = le16(NVME_IO_QID);
     cmd->create_cq.qsize = le16((u16)(ctrl->io_q.depth - 1)); /* 0's based */
     cmd->create_cq.cq_flags = le16(NVME_QUEUE_PHYS_CONTIG | NVME_CQ_IRQ_ENABLED);
@@ -558,7 +556,7 @@ static void nvme_build_create_sq(struct NVMeController *ctrl, struct nvme_comman
                             : NVME_SQ_PRIO_URGENT;
     memset(cmd, 0, sizeof(*cmd));
     cmd->create_sq.opcode = nvme_admin_create_sq;
-    cmd->create_sq.prp1 = le64((u64)(ULONG)ctrl->io_q.sq);
+    cmd->create_sq.prp1 = le64(nvme_bus_addr(ctrl, ctrl->io_q.sq));
     cmd->create_sq.sqid = le16(NVME_IO_QID);
     cmd->create_sq.qsize = le16((u16)(ctrl->io_q.depth - 1)); /* 0's based */
     cmd->create_sq.sq_flags = le16(NVME_QUEUE_PHYS_CONTIG | sq_prio);

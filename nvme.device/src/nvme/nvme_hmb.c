@@ -22,7 +22,8 @@
  * On the Amiga side every chunk is allocated from the controller's
  * memory pool via dma_alloc() (page-aligned) and cleaned+invalidated
  * before the controller gets it.  The chunk pointers live in
- * descs[i].addr — the teardown path reads them back from there to
+ * descs[i].addr, as the drive's addresses (nvme_bus_addr()) — the
+ * teardown path gets them back from there (nvme_ram_ptr()) to
  * dma_free() each chunk.  No separate back-pointer array.
  *
  * A Controller Level Reset ends the controller's use of the buffer
@@ -69,11 +70,11 @@ static int nvme_set_host_mem(struct NVMeController *ctrl, u32 bits)
 {
     struct nvme_command cmd;
     u32 host_mem_size_pages = (u32)(ctrl->hmb_size / NVME_CTRL_PAGE_SIZE);
-    u64 dma_addr = (u64)(ULONG)ctrl->hmb_descs;
+    const bus_addr_t dma_addr = nvme_bus_addr(ctrl, ctrl->hmb_descs);
 
-    KprintfT("[nvme] %s: bits=0x%lx host_mem_size_pages=%lu desc_dma=%lx nr_descs=%lu\n",
+    KprintfT("[nvme] %s: bits=0x%lx host_mem_size_pages=%lu desc_dma=0x%lx%08lx nr_descs=%lu\n",
              __func__, (ULONG)bits, (ULONG)host_mem_size_pages,
-             (ULONG)dma_addr, (ULONG)ctrl->hmb_nr_descs);
+             u64_hi32(dma_addr), u64_lo32(dma_addr), (ULONG)ctrl->hmb_nr_descs);
 
     memset(&cmd, 0, sizeof(cmd));
     cmd.features.opcode = nvme_admin_set_features;
@@ -172,7 +173,7 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
         APTR buf = dma_alloc(ctrl->dmaPool, NVME_CTRL_PAGE_SIZE, (ULONG)preferred);
         if (buf)
         {
-            descs[0].addr = le64((u64)(ULONG)buf);
+            descs[0].addr = le64(nvme_bus_addr(ctrl, buf));
             descs[0].size = le32((u32)(preferred / NVME_CTRL_PAGE_SIZE));
             descs[0].rsvd = 0;
             total_allocated = preferred;
@@ -199,7 +200,7 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
         APTR buf = dma_alloc(ctrl->dmaPool, NVME_CTRL_PAGE_SIZE, (ULONG)chunk_size);
         if (buf)
         {
-            descs[chunks_allocated].addr = le64((u64)(ULONG)buf);
+            descs[chunks_allocated].addr = le64(nvme_bus_addr(ctrl, buf));
             descs[chunks_allocated].size = le32((u32)(chunk_size / NVME_CTRL_PAGE_SIZE));
             descs[chunks_allocated].rsvd = 0;
             total_allocated += chunk_size;
@@ -212,7 +213,7 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
         {
             KprintfT("[nvme] %s: phase 2 attempt %lu KiB failed; halving\n",
                      __func__, (ULONG)(attempt >> 10));
-            attempt /= 2;
+            attempt = (attempt / 2) & ~(u64)(NVME_CTRL_PAGE_SIZE - 1); /* descriptors count whole pages */
         }
     }
 
@@ -234,7 +235,7 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
      * chunks own whole lines: page-aligned, sizes in pages. */
     for (u32 i = 0; i < chunks_allocated; i++)
     {
-        APTR chunk = (APTR)(ULONG)le64(descs[i].addr);
+        APTR chunk = nvme_ram_ptr(ctrl, le64(descs[i].addr));
         ULONG length = (ULONG)le32(descs[i].size) * (ULONG)NVME_CTRL_PAGE_SIZE;
         nvme_cache_flush_batch(chunk, length, FALSE);
     }
@@ -255,7 +256,7 @@ static int nvme_alloc_host_mem(struct NVMeController *ctrl,
  * path from nvme_alloc_host_mem on under-min failure and from
  * nvme_free_host_mem after the controller has been told to release.
  *
- * Each chunk's address lives in descs[i].addr (little-endian on wire).
+ * Each chunk's address lives in descs[i].addr (the drive's, little-endian).
  * dma_free needs only the pointer — the pool tracks the size — so we
  * don't carry a separate back-pointer array.
  */
@@ -265,11 +266,7 @@ static void hmb_chunks_free(struct NVMeController *ctrl)
     if (descs)
     {
         for (ULONG i = 0; i < ctrl->hmb_nr_descs; i++)
-        {
-            APTR buf = (APTR)(ULONG)le64(descs[i].addr);
-            if (buf)
-                dma_free(ctrl->dmaPool, buf);
-        }
+            dma_free(ctrl->dmaPool, nvme_ram_ptr(ctrl, le64(descs[i].addr)));
         dma_free(ctrl->dmaPool, descs);
         ctrl->hmb_descs = NULL;
     }

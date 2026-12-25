@@ -6,10 +6,8 @@ Changes since v1.10.
 
 ## New features
 
-- **A drive whose interrupt cannot be attached still works,** for example when
-  `gic400.library` is missing; the driver used to give up on it. It then looks for finished
-  commands on a timer, which is much slower and costs more CPU time: if a drive is unusually
-  slow, check that `gic400.library` is installed.
+- **A drive whose interrupt cannot be attached still works;** the driver used to give up on it.
+  It then looks for finished commands on a timer, which is much slower and costs more CPU time.
 
 ---
 
@@ -19,6 +17,14 @@ Changes since v1.10.
   hand-made RDB has one, and such an entry could start the partition on the drive's first
   cylinder, over the RDB itself. The partition is skipped and the drive's other partitions mount
   as before. No message says so: if a partition is missing, check it in HDToolBox.
+- **A program that sends the drive an admin command with more than 8 KiB of data now gets an error**
+  (`IOERR_BADLENGTH`, through `NSCMD_NVME_ADMIN_PASS`). The drive used to take part of the data for
+  memory addresses and could overwrite any memory. `nvmeadm` and `nvmeinfo` send no such command.
+- **A program's buffer for an admin command may start anywhere in memory.** One of more than 4 KiB
+  that touched three memory pages could make the drive overwrite other memory.
+- **A drive that borrows memory from the Amiga is no longer promised more than it gets.** Drives
+  without memory of their own do this (Host Memory Buffer). If the Amiga's memory was too
+  fragmented to lend it in one piece, the size given to the drive could be slightly too large.
 
 ---
 
@@ -34,6 +40,10 @@ Changes since v1.10.
 - The `mounter` submodule moves to v2.2.
 - Builds against emu68-common 3.0.
 - Builds against emu68-pcie-library 3.0 (`proto/pcie.h`).
+- The driver adds the DMA offset of `pcie.library` (`PRM_DMAOffset`) to every address the drive gets.
+  It is 0 on today's machines, so nothing changes there.
+- Host tests of the driver: `tests/run.sh host`.
+- The notes for work on the driver moved to `AGENTS.md`.
 
 ---
 

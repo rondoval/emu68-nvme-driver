@@ -84,6 +84,10 @@ struct NVMeTrimRange
     ULONG ntr_Count;    /* number of logical blocks to deallocate */
 };
 
+/* The most data a passthrough command moves (pt_DataLen): more fails with
+ * IOERR_BADLENGTH.  A longer log is read in pieces, with its offset fields. */
+#define NVME_PASSTHRU_MAX_BYTES 8192UL
+
 /*
  * struct NVMePassthruCmd - userland-supplied passthrough command.
  *
@@ -109,7 +113,7 @@ struct NVMePassthruCmd
     APTR   pt_Metadata;     /* NULL = none (metadata not yet supported) */
     APTR   pt_Addr;         /* data buffer; NULL if data_len = 0 */
     ULONG  pt_MetadataLen;
-    ULONG  pt_DataLen;      /* data buffer size in bytes */
+    ULONG  pt_DataLen;      /* data buffer size in bytes, at most NVME_PASSTHRU_MAX_BYTES */
     ULONG  pt_Cdw10;
     ULONG  pt_Cdw11;
     ULONG  pt_Cdw12;

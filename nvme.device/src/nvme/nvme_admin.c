@@ -112,6 +112,10 @@ static void nvme_init_request(struct nvme_request *req, struct nvme_command *cmd
  *   first_page_bytes = NVME_CTRL_PAGE_SIZE - (buffer & PAGE_MASK)
  *   if buflen > first_page_bytes: PRP2 = next 4 KiB-aligned page
  *
+ * Both are the drive's addresses (nvme_bus_addr()).  A buffer that touches a
+ * third page needs a PRP list (§4.1.1), which this function does not build:
+ * nvme_passthru_process, the only caller of more than a page, keeps to two.
+ *
  * Caller is responsible for the post-DMA cache
  * invalidate (sync waiter does it after Wait(); async callback does
  * it before reading req->result).
@@ -127,7 +131,7 @@ static void nvme_stage_admin_prps(struct nvme_request *req,
     if (!buffer || !buflen)
         return;
 
-    u64 buf_addr = (u64)(ULONG)buffer;
+    const bus_addr_t buf_addr = nvme_bus_addr(req->ac, buffer);
     u32 first_page_left = (u32)(NVME_CTRL_PAGE_SIZE - (buf_addr & (NVME_CTRL_PAGE_SIZE - 1)));
 
     req->cmd.common.dptr.prp1 = le64(buf_addr);
@@ -138,8 +142,7 @@ static void nvme_stage_admin_prps(struct nvme_request *req,
     }
     else
     {
-        u64 prp2_addr = (buf_addr + first_page_left) & ~(u64)(NVME_CTRL_PAGE_SIZE - 1);
-        req->cmd.common.dptr.prp2 = le64(prp2_addr);
+        req->cmd.common.dptr.prp2 = le64(buf_addr + first_page_left);
     }
 
     /* Admin buffers are bidirectional (e.g. Identify writes, Set Features reads);
@@ -482,10 +485,16 @@ int nvme_configure_timestamp(struct NVMeController *ctrl)
         return 0;
     }
 
-    __le64 ts __attribute__((aligned(4))) = le64(now_ms);
-    int ret = nvme_set_features(ctrl, NVME_FEAT_TIMESTAMP, 0, &ts, sizeof(ts), NULL);
+    /* From the DMA pool: the drive may not reach the RAM the caller's stack is in */
+    __le64 *timestamp = dma_alloc(ctrl->dmaPool, DMA_ALIGN_MIN, sizeof(*timestamp));
+    if (!timestamp)
+        return 0; /* the drive works without the time, as without the host options below */
+    *timestamp = le64((u64)now_ms);
+
+    int ret = nvme_set_features(ctrl, NVME_FEAT_TIMESTAMP, 0, timestamp, sizeof(*timestamp), NULL);
     if (ret)
         Kprintf("[nvme] %s: could not set timestamp (%ld)\n", __func__, ret);
+    dma_free(ctrl->dmaPool, timestamp);
     return ret;
 }
 

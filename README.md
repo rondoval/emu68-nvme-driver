@@ -55,7 +55,7 @@ The following areas are intentionally outside the scope of this driver:
 - `pcie.library` 3.0 or later in `LIBS:`, with the host-bridge module for your Pi
   (`bcm2711-pcie.hostbridge` for a CM4), for PCIe bring-up, BAR assignment, and interrupt
   allocation
-- `gic400.library` in `LIBS:` — used underneath by the host-bridge module for interrupt delivery
+- `gic400.library`, which Emu68 carries since 1.1.0-beta.1 — used underneath by the host-bridge module for interrupt delivery
 - an NVMe SSD reachable through the BCM2711 PCIe controller
 
 For building from source you also need:
@@ -79,7 +79,6 @@ Runtime companion files that must already be present:
 
 | File | Destination |
 |---|---|
-| `gic400.library` | `LIBS:` |
 | `pcie.library` | `LIBS:` |
 | `bcm2711-pcie.hostbridge` (CM4, Pi 4) or `bcm2712-pcie.hostbridge` (Pi 5) | `LIBS:` |
 
@@ -266,6 +265,8 @@ The following areas are not currently implemented in `nvme.device`:
 
 - I/O passthrough through `NSCMD_NVME_IO_PASS`
 - metadata-buffer handling in the public passthrough ABI
+- admin passthrough with more than 8 KiB of data in one command (`NVME_PASSTHRU_MAX_BYTES`): it fails
+  with `IOERR_BADLENGTH`
 - protection information data paths
 - Controller Memory Buffer queue placement and related CMB optimizations
 - the broader Linux timeout and error-recovery machinery beyond the Amiga-specific restart model
@@ -344,6 +345,9 @@ Cache ops: DMA cache maintenance emits Emu68's private LINE-F range opcode inlin
 The install step places `nvme.device` in `DEVS:` and the utilities in `C:` inside the install
 tree produced by the driver stack.
 
+Host tests of the driver's own sources, without an Amiga: `tests/run.sh host`, see
+[tests/README.md](tests/README.md).
+
 ---
 
 ## Notes On Design
@@ -353,7 +357,8 @@ kernel NVMe subsystem. The transport, queueing, interrupt, and memory-management
 reshaped around AmigaOS constraints:
 
 - controller work is driven by Amiga tasks and message ports rather than Linux workqueues and blk-mq
-- DMA-capable buffers use the common Emu68 allocation helpers
+- DMA-capable buffers use the common Emu68 allocation helpers, and the drive gets their addresses
+  with the DMA offset that `pcie.library` reports, 0 on today's machines
 - PCIe access and interrupt allocation go through `pcie.library`
 - user-facing diagnostics are exposed through Amiga device commands and small CLI tools, not sysfs
 

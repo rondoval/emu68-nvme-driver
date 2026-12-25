@@ -9,8 +9,9 @@
  * Sequence:
  *   1. validate the user struct + opcode; refuse what would destroy a
  *      virtual drive's blocks
- *   2. bounce the data buffer if PiStorm DMA can't reach it, or give a
- *      command that moves data without one a scratch page
+ *   2. bounce the data buffer if PiStorm DMA can't reach it or it touches
+ *      more pages than PRP1 and PRP2 hold, or give a command that moves
+ *      data without one a scratch page
  *   3. assemble the nvme_command SQE from the user's CDW fields
  *   4. nvme_passthru_start  -> freeze the I/O queue if CSE bits set
  *   5. nvme_submit_sync_cmd -> ring admin doorbell, Wait on completion
@@ -60,6 +61,9 @@
 #include <nvme/nvme_scan.h>
 #include <device.h>             /* struct NVMeDevice */
 #include <vdrive/vdrive.h>             /* VDriveAnyFenced */
+
+_Static_assert(NVME_PASSTHRU_MAX_BYTES == 2u * NVME_CTRL_PAGE_SIZE,
+               "PRP1 and PRP2 hold one page each (nvme_stage_admin_prps)");
 
 /*
  * nvme_destroys_data - TRUE for the admin commands that rewrite or delete a
@@ -241,15 +245,14 @@ void nvme_passthru_process(struct NVMeController *ctrl, struct IOStdReq *io)
         return;
     }
 
-    /* Hard 1 MiB cap on passthrough data buffers.  Passthrough is for
-     * admin commands (Identify, Get Log Page, etc.) whose payloads are
-     * always small; reject obviously-wrong sizes rather than try to
-     * split them.  Not an MDTS check — admin commands don't carry data
-     * the same way I/O commands do. */
-    if (uc->pt_DataLen > 1024UL * 1024UL)
+    /* An admin command carries its data in PRP1 and PRP2, a page each
+     * (nvme_stage_admin_prps).  From the third page on the drive takes PRP2 for
+     * a PRP list (NVMe Base 2.1 §4.1.1): it would read addresses out of the
+     * caller's data and transfer to them. */
+    if (uc->pt_DataLen > NVME_PASSTHRU_MAX_BYTES)
     {
-        Kprintf("[nvme] passthru: data_len %lu exceeds 1 MiB cap\n",
-                (ULONG)uc->pt_DataLen);
+        Kprintf("[nvme] passthru: data_len %lu is more than %lu\n",
+                (ULONG)uc->pt_DataLen, (ULONG)NVME_PASSTHRU_MAX_BYTES);
         reply_passthru(SysBase, io, IOERR_BADLENGTH);
         return;
     }
@@ -262,13 +265,15 @@ void nvme_passthru_process(struct NVMeController *ctrl, struct IOStdReq *io)
     void *dma_buf = uc->pt_Addr;
     /* The direction isn't decoded, so the read rule applies.  Unlike block
      * I/O, pt_DataLen is arbitrary, so a 64-aligned start with a non-64
-     * length still shares its tail cache line — bounce that case too (the
-     * bounce is cache-line aligned and dma_alloc pads its size). */
+     * length still shares its tail cache line — bounce that case too, and
+     * a buffer that touches three pages.  The bounce starts on a page, and
+     * dma_alloc pads its size to whole ones. */
     if (dma_buf && uc->pt_DataLen &&
         (nvme_needs_bounce(&ctrl->dma_ctx, dma_buf, uc->pt_DataLen, FALSE) ||
-         (uc->pt_DataLen & DMA_ALIGN_MIN_MASK)))
+         (uc->pt_DataLen & DMA_ALIGN_MIN_MASK) ||
+         ((ULONG)dma_buf & (NVME_CTRL_PAGE_SIZE - 1)) + uc->pt_DataLen > NVME_PASSTHRU_MAX_BYTES))
     {
-        bounce = dma_alloc(ctrl->dmaPool, DMA_ALIGN_MIN, uc->pt_DataLen);
+        bounce = dma_alloc(ctrl->dmaPool, NVME_CTRL_PAGE_SIZE, uc->pt_DataLen);
         if (!bounce)
         {
             Kprintf("[nvme] passthru: bounce alloc (%lu B) failed\n",

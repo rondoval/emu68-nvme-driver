@@ -55,7 +55,7 @@ _Static_assert((NVME_MAX_TRANSFER_BYTES + NVME_CTRL_PAGE_SIZE - 1u) / NVME_CTRL_
 /**
  * build_prps() - Describe a contiguous buffer in PRP1, PRP2 and PRP list pages.
  * @req: request whose SQE gets the data pointer; list pages go on req->prp_pages[]
- * @buffer: first byte of the data, dword aligned; bus address = CPU address on Emu68
+ * @buffer: first byte of the data, dword aligned, as the 68k's pointer
  * @bytes: transfer length, at most NVME_MAX_TRANSFER_BYTES
  *
  * NVMe Base 2.1 §4.1.1 and §4.3.1: PRP1 points at the first byte, at any dword
@@ -64,7 +64,8 @@ _Static_assert((NVME_MAX_TRANSFER_BYTES + NVME_CTRL_PAGE_SIZE - 1u) / NVME_CTRL_
  * at a PRP list of page addresses packed from entry 0.  The controller counts the
  * entries from the command's length: the last entry of a list page points at the
  * next list page only while two or more entries are left, so with exactly one
- * left that entry holds data.
+ * left that entry holds data.  All of them are the drive's addresses
+ * (nvme_bus_addr()).
  *
  * Lists of up to NVME_SMALL_POOL_ENTRIES entries come from prp_small_slab, longer
  * ones from prp_large_slab; nvme_cleanup_cmd() frees them.
@@ -75,7 +76,7 @@ _Static_assert((NVME_MAX_TRANSFER_BYTES + NVME_CTRL_PAGE_SIZE - 1u) / NVME_CTRL_
 static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
 {
     struct ExecBase *SysBase = req->sysBase;
-    const u64 buf_addr = (u64)(ULONG)buffer;
+    const bus_addr_t buf_addr = nvme_bus_addr(req->ac, buffer);
     const u32 first = (u32)(NVME_CTRL_PAGE_SIZE - (buf_addr & (NVME_CTRL_PAGE_SIZE - 1)));
 
     req->cmd.rw.dptr.prp1 = le64(buf_addr);
@@ -117,7 +118,7 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
      * entries never cross into the next page. */
     for (u32 page_idx = 0; page_idx < nr_data_pages; page_idx++)
     {
-        const u64 entry_addr = buf_addr + first + (u64)page_idx * NVME_CTRL_PAGE_SIZE;
+        const bus_addr_t entry_addr = buf_addr + first + (u64)page_idx * NVME_CTRL_PAGE_SIZE;
 
         if (list == NULL)
         {
@@ -139,7 +140,7 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
 
             if (req->prp_page_count == 1)
             {
-                req->cmd.rw.dptr.prp2 = le64((u64)(ULONG)list);
+                req->cmd.rw.dptr.prp2 = le64(nvme_bus_addr(req->ac, list));
             }
             else
             {
@@ -147,7 +148,7 @@ static int build_prps(struct nvme_request *req, void *buffer, u32 bytes)
                  * page, then flush it.  Chaining only happens for >512-entry
                  * lists, which are always large (4 KiB) pages. */
                 u64 *prev = (u64 *)req->prp_pages[req->prp_page_count - 2];
-                prev[NVME_PRP_ENTRIES_PER_PAGE - 1] = le64((u64)(ULONG)list);
+                prev[NVME_PRP_ENTRIES_PER_PAGE - 1] = le64(nvme_bus_addr(req->ac, list));
                 nvme_cache_flush_ns(prev, NVME_CTRL_PAGE_SIZE, TRUE); /* device reads PRP list; SQE flush closes */
             }
         }
@@ -217,7 +218,7 @@ static int nvme_setup_dsm(struct nvme_request *req, struct nvme_dsm_range *range
     req->cmd.dsm.nsid = le32(req->unit ? req->unit->nsid : 0);
     req->cmd.dsm.nr = le32((u32)(nr - 1));
     req->cmd.dsm.attributes = le32(NVME_DSMGMT_AD);
-    req->cmd.dsm.dptr.prp1 = le64((u64)(ULONG)ranges);
+    req->cmd.dsm.dptr.prp1 = le64(nvme_bus_addr(req->ac, ranges));
     req->cmd.dsm.dptr.prp2 = 0;
 
     /* Stash so cleanup_cmd frees it.  prp_pages[] is named for PRP-list
