@@ -21,11 +21,12 @@
 
 #include <libraries/pci_constants.h>
 #include <libraries/openpci.h>
-#include <libraries/pcie.h> /* PRM_DMAOffset */
+#include <libraries/pcie.h> /* PRM_DMAOffset, PRM_DMAWindow */
 #include <libraries/pcitags.h>
 #include <utility/tagitem.h>
 
 #include <minlist.h>
+#include <devtree.h> /* struct dt_dma_window */
 #include <errors.h> /* ENODEV */
 #include <timing.h> /* get_time, delay_us, delay_ms, time_deadline_passed */
 
@@ -74,8 +75,8 @@ static BOOL nvme_pci_is_supported(struct Library *pcielibBase, struct pci_dev *p
 }
 
 /**
- * hw_init() - Claim the PCIe board, map BAR0 and learn the board's DMA offset.
- * @ctrl: the controller, its pci_dev set
+ * hw_init() - Claim the PCIe board, map BAR0 and learn which RAM the drive reaches, and where.
+ * @ctrl: the controller, its pci_dev set; dma_offset and dma_ctx are filled in
  *
  * Return: ERR_NO_ERROR, or ERR_CONTROLLER_ERROR with the board not claimed.
  */
@@ -103,9 +104,20 @@ static s32 hw_init(struct NVMeController *ctrl)
         return ERR_CONTROLLER_ERROR;
     }
 
-    /* A pcie.library that does not know the tag leaves the 0 */
-    ctrl->dma_offset = 0;
-    GetBoardAttrs(pd, PRM_DMAOffset, (ULONG)&ctrl->dma_offset, TAG_DONE);
+    /* A pcie.library that does not know the tags leaves the window as it is: all RAM, at its 68k addresses */
+    struct dt_dma_window window = DT_DMA_WINDOW_ALL;
+    GetBoardAttrs(pd, PRM_DMAOffset, (ULONG)&window.offset, PRM_DMAWindow, (ULONG)&window.start, TAG_DONE);
+    ctrl->dma_offset = window.offset;
+
+    /* dmaPool and nvme_needs_bounce() go by dma_ctx, so after this neither knows RAM the drive does not reach.
+     * With no device tree dma_mem_init() finds none. */
+    dma_mem_init(&ctrl->dma_ctx, ctrl->sysBase);
+    if (!dma_mem_limit(&ctrl->dma_ctx, &window, DMA_BUS_64BIT))
+    {
+        Kprintf("[nvme] %s: the drive reaches no RAM\n", __func__);
+        SetBoardAttrs(pd, PRM_BoardOwner, 0UL, TAG_DONE);
+        return ERR_CONTROLLER_ERROR;
+    }
 
     pci_set_master(pd);
     ctrl->bar0 = (volatile void *)(ULONG)pd->base_address[0];
@@ -452,10 +464,8 @@ static s32 nvme_probe_controller(struct NVMeController *ctrl)
     if (ret != ERR_NO_ERROR)
         return ret;
 
-    /* DMA buffers must live in Emu68 (Pi-DRAM) RAM the PCIe engine can reach, so the
-     * DMA pool is region-restricted; with no device tree there is no reachable region
-     * and we refuse to attach.  CPU-only metadata uses a separate ordinary Exec pool. */
-    dma_mem_init(&ctrl->dma_ctx, SysBase);
+    /* DMA buffers come from the RAM hw_init() found the drive to reach; CPU-only
+     * metadata uses a separate ordinary Exec pool. */
     ctrl->dmaPool = dma_pool_create(&ctrl->dma_ctx);
     ctrl->metaPool = CreatePool(MEMF_FAST | MEMF_PUBLIC, 256 * 1024, 8192);
     if (!ctrl->dmaPool || !ctrl->metaPool)

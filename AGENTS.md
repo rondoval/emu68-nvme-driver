@@ -21,6 +21,7 @@ From the stack root, only through the container wrapper: `scripts/docker-build.s
 ## Addresses for the drive
 
 - **Every address the drive gets goes through `nvme_bus_addr()`** ([`nvme_ctrl.h`](nvme.device/include/nvme/nvme_ctrl.h)): a queue's base, a PRP entry, a list pointer, the Host Memory Buffer. It adds `ctrl->dma_offset`, which `hw_init()` asks `pcie.library` for once per controller start (`PRM_DMAOffset`; an old library leaves the 0). `nvme_ram_ptr()` is the way back. The offset is 0 on every present machine, so a place that forgets it works everywhere but in the tests. The rule: `docs/devicetree-contract-proposal.md` of emu68-driver-stack, 9.4.
+- **Which RAM the drive reaches** comes with the offset (`PRM_DMAWindow`; an old library leaves all of it). `hw_init()` drops the other blocks from `ctrl->dma_ctx`, by which `dmaPool` and `nvme_needs_bounce()` go: no other place has to know the window.
 - The offset is a multiple of the page size, so page arithmetic gives the same on both sides. Bus addresses are `bus_addr_t`, 64 bits: a transfer may cross 4 GiB on the bus.
 - **What the drive reads or writes comes from `ctrl->dmaPool`,** or was checked with `nvme_needs_bounce()`; never from a stack or `metaPool`, which can be in RAM the drive does not reach.
 - **An admin command has PRP1 and PRP2 alone,** so its data may touch two pages (`nvme_stage_admin_prps()`). Passthrough refuses more than `NVME_PASSTHRU_MAX_BYTES` (8192) and copies a buffer that touches three. From the third page on the drive would take PRP2 for a list (NVMe Base 2.1 §4.1.1).

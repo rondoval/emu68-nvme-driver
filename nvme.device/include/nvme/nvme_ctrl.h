@@ -344,7 +344,7 @@ struct NVMeController
 
 	/* Shared allocation state. */
 	bus_addr_t dma_offset; /* what the drive adds to a 68k address in RAM, PRM_DMAOffset of pcie.library: nvme_bus_addr() */
-	struct dma_mem_ctx dma_ctx; /* Emu68 (DMA-reachable) RAM regions; backs dmaPool */
+	struct dma_mem_ctx dma_ctx; /* the Emu68 RAM the drive reaches (hw_init()); backs dmaPool */
 	struct dma_pool *dmaPool;	/* region-restricted DMA pool (Emu68 RAM) for DMA buffers */
 	APTR metaPool;				/* ordinary Exec pool for CPU-only metadata */
 	struct slab_cache req_slab; /* Slab cache for struct nvme_request objects. */

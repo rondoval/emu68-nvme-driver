@@ -41,7 +41,8 @@ Changes since v1.10.
 - Builds against emu68-common 3.0.
 - Builds against emu68-pcie-library 3.0 (`proto/pcie.h`).
 - The driver adds the DMA offset of `pcie.library` (`PRM_DMAOffset`) to every address the drive gets.
-  It is 0 on today's machines, so nothing changes there.
+  It is 0 on today's machines, so nothing changes there. It also keeps to the RAM the library says the
+  drive reaches (`PRM_DMAWindow`), which is all of it today.
 - Host tests of the driver: `tests/run.sh host`.
 - The notes for work on the driver moved to `AGENTS.md`.
 
