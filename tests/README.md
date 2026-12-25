@@ -18,9 +18,8 @@ and give `--build-dir` and `--install-dir`.
 | Part | What it covers |
 |---|---|
 | `logic/dma.c`, `test_dma.py` | `LogicDma`: every address the drive gets, from the queues to the Host Memory Buffer |
-| `logic/start.c`, `test_start.py` | `LogicStart`: what a controller's start asks of `pcie.library`, on a fake of it |
+| `logic/start.c`, `test_start.py` | `LogicStart`: what a controller's start asks of `pcie.library`, on a fake of it, and which RAM the driver keeps |
 | `logic/drive.c` | The drive that `LogicDma` runs against |
-| `logic/execmem.c` | What the harness's fake Exec lacks: `Allocate()`, signals, and a check of the address of each cache operation |
 | `logic/stubs.c` | Driver functions a program does not build |
 | `gates/` | Kernel-doc and complexity of the programs; no peripheral address written into the component's source |
 

@@ -20,7 +20,7 @@ endfunction()
 nvme_logic_program(LogicStart start.c)
 
 # LogicDma: every address the drive gets, followed by a model of the drive.
-nvme_logic_program(LogicDma dma.c drive.c execmem.c
+nvme_logic_program(LogicDma dma.c drive.c
     ${NVME_DRIVER_DIR}/src/nvme/nvme_io.c ${NVME_DRIVER_DIR}/src/nvme/nvme_admin.c
     ${NVME_DRIVER_DIR}/src/nvme/nvme_queue.c ${NVME_DRIVER_DIR}/src/nvme/nvme_hmb.c
     ${NVME_DRIVER_DIR}/src/nvme/nvme_completion.c ${NVME_DRIVER_DIR}/src/nvme/nvme_passthru.c

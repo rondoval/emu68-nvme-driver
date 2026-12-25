@@ -46,7 +46,6 @@
 #include <emu68test/logic.h>
 
 #include "drive.h"
-#include "execmem.h"
 
 #define PAGE_BYTES ((ULONG)NVME_CTRL_PAGE_SIZE)
 #define POOL_BYTES (2560u * 1024u)     /* the RAM the DMA pool takes from */
@@ -297,9 +296,9 @@ static BOOL step_start(void *context, const char *prefix, const char *operands)
     if (test.ctrl.bar0 != NULL || !logic_numbers(operands, halves, LOGIC_COUNT_OF(halves)))
         return FALSE;
     test.offset = ((bus_addr_t)halves[0] << 32) | halves[1];
-    execmem_install(work, drive_reaches);
-    execmem_block(&test.pool, POOL_BYTES);
-    execmem_block(&test.none, 0);
+    logic_dma_exec(&(struct LogicDevice){work, drive_reaches});
+    logic_ram_block(&test.pool, POOL_BYTES);
+    logic_ram_block(&test.none, 0);
     make_place(&test.places[0], "ram", TRUE);
     test.places[1] = (struct Place){"far", (UBYTE *)FAR_START, TRUE, FALSE};
     make_place(&test.places[2], "slow", FALSE);
@@ -630,8 +629,8 @@ static void print_state(const void *context, const char *prefix)
     logic_print_flag(prefix, ".data", test.data);
     print_transfers(prefix);
     logic_print_number(prefix, ".strays", drive_strays());
-    logic_print_number(prefix, ".cache_strays", execmem_cache_strays());
-    logic_print_number(prefix, ".held", execmem_in_use());
+    logic_print_number(prefix, ".cache_strays", logic_cache_strays());
+    logic_print_number(prefix, ".held", logic_dma_held());
     logic_print_flag(prefix, ".hostmem", memory->enabled);
     logic_print_flag(prefix, ".hostmem_sound", memory->sound);
     logic_print_flag(prefix, ".hostmem_returned", memory->returned);
