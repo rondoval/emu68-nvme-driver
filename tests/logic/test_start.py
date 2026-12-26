@@ -44,10 +44,10 @@ def test_a_start_asks_for_the_dma_offset_and_the_window_once(steps, bus):
 
 @pytest.mark.parametrize("window, left", [
     ("0,0x80000000", [LOW, HIGH]),
-    ("0x01000000,0x79800000", [LOW, HIGH]),
+    ("0x01000000,0x78800000", [LOW, HIGH]),
     ("0,0x40000000", [LOW]),
     ("0x40000000,0x80000000", [HIGH]),
-    ("0,0x79000000", [LOW]),
+    ("0,0x78000000", [LOW]),
 ])
 def test_ram_the_drive_does_not_reach_is_left_out(steps, window, left):
     """A block has to lie in the window whole: the DMA pool takes memory from anywhere in it."""
