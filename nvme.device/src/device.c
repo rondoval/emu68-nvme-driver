@@ -147,7 +147,7 @@ static s32 nvme_open_libraries(struct NVMeDevice *base)
     nvme_close_libraries(base);
 
     APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
-    if (DeviceTreeBase == NULL || !DT_GetClock(DeviceTreeBase, &base->clock))
+    if (DeviceTreeBase == NULL || !CDT_GetClock(DeviceTreeBase, &base->clock))
     {
         Kprintf("[nvme] %s: no clock in the device tree\n", __func__);
         return ERR_LIBRARY_ERROR;
