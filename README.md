@@ -6,7 +6,7 @@
 > and versioned via git tags.
 
 `emu68-nvme-driver` provides `nvme.device`, an AmigaOS block-storage driver for NVMe SSDs on
-Emu68 systems using the CM4 PCIe path.
+Emu68 systems with PCIe: a Compute Module 4, or the external PCIe connector of a Raspberry Pi 5.
 
 The driver is ported from the Linux 7.0 NVMe host driver and then heavily adapted to AmigaOS:
 Linux blk-mq, sysfs, and kernel service layers are replaced with Amiga tasks, message ports,
@@ -50,13 +50,12 @@ The following areas are intentionally outside the scope of this driver:
 ## Requirements
 
 - AmigaOS 3.x running under Emu68
-- PiStorm accelerator with CM4
-- Emu68 exposing the Raspberry Pi PCIe path needed for NVMe access
+- PiStorm accelerator with a CM4 or a Raspberry Pi 5, and Emu68 26.0 or later
 - `pcie.library` 3.0 or later in `LIBS:`, with the host-bridge module for your Pi
-  (`bcm2711-pcie.hostbridge` for a CM4), for PCIe bring-up, BAR assignment, and interrupt
-  allocation
-- `gic400.library`, which Emu68 carries since 1.1.0-beta.1 — used underneath by the host-bridge module for interrupt delivery
-- an NVMe SSD reachable through the BCM2711 PCIe controller
+  (`bcm2711-pcie.hostbridge` for a CM4, `bcm2712-pcie.hostbridge` for a Pi 5), for PCIe bring-up,
+  BAR assignment, and interrupt allocation
+- `interrupt.library` or `gic400.library` for interrupts: Emu68 carries one of them
+- an NVMe SSD on that PCIe port
 
 For building from source you also need:
 

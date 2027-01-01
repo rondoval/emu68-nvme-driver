@@ -6,45 +6,37 @@ Changes since v1.10.
 
 ## New features
 
-- **A drive whose interrupt cannot be attached still works;** the driver used to give up on it.
-  It then looks for finished commands on a timer, which is much slower and costs more CPU time.
+- **A drive whose interrupt cannot be attached still works,** but much slower. The driver used to
+  give up on it.
 
 ---
 
 ## Bug fixes
 
-- **A partition whose RDB entry has no usable geometry is no longer mounted.** Only a damaged or
-  hand-made RDB has one, and such an entry could start the partition on the drive's first
-  cylinder, over the RDB itself. The partition is skipped and the drive's other partitions mount
-  as before. No message says so: if a partition is missing, check it in HDToolBox.
-- **A program that sends the drive an admin command with more than 8 KiB of data now gets an error**
-  (`IOERR_BADLENGTH`, through `NSCMD_NVME_ADMIN_PASS`). The drive used to take part of the data for
-  memory addresses and could overwrite any memory. `nvmeadm` and `nvmeinfo` send no such command.
-- **A program's buffer for an admin command may start anywhere in memory.** One of more than 4 KiB
-  that touched three memory pages could make the drive overwrite other memory.
-- **A drive that borrows memory from the Amiga is no longer promised more than it gets.** Drives
-  without memory of their own do this (Host Memory Buffer). If the Amiga's memory was too
-  fragmented to lend it in one piece, the size given to the drive could be slightly too large.
+- **A partition with unusable geometry in the RDB is no longer mounted.** It could overwrite the
+  RDB. Only a damaged or hand-made RDB has one. If a partition is missing, check it in HDToolBox.
+- **Programs that send a drive commands of their own can no longer make it overwrite memory.** A
+  command with more than 8 KiB of data now gets an error. `nvmeadm` and `nvmeinfo` were never
+  affected.
+- **A drive that borrows memory from the Amiga** (Host Memory Buffer) no longer uses slightly more
+  than it was given.
 
 ---
 
 ## Requirements
 
-- **Needs `pcie.library` 3.0,** the new name of `bcmpcie.library`, which comes with the same
-  driver archive. With an older `bcmpcie.library` alone the driver does not start.
+- **Needs Emu68 26.0 or later.**
+- **Needs `pcie.library` 3.0,** the new name of `bcmpcie.library`. It comes in the same driver
+  archive.
 
 ---
 
 ## Build & tooling
 
+- Builds against emu68-common 3.0 and emu68-pcie-library 3.0 (`proto/pcie.h`).
+- The driver uses the DMA offset and the DMA window that `pcie.library` reports.
 - The `mounter` submodule moves to v2.2.
-- Builds against emu68-common 3.0.
-- Builds against emu68-pcie-library 3.0 (`proto/pcie.h`).
-- The driver adds the DMA offset of `pcie.library` (`PRM_DMAOffset`) to every address the drive gets.
-  It is 0 on today's machines, so nothing changes there. It also keeps to the RAM the library says the
-  drive reaches (`PRM_DMAWindow`), which is all of it today.
-- Host tests of the driver: `tests/run.sh host`.
-- The notes for work on the driver moved to `AGENTS.md`.
+- Host tests: `tests/run.sh host`.
 
 ---
 
